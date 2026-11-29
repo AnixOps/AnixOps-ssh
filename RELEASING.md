@@ -13,8 +13,10 @@ Semantic versioning:
 ## Rules for `main`
 
 - `main` is always releasable. Changes land through pull requests.
-- Branch protection requires the CI checks (frontend and screenshots, Rust
-  on Windows, macOS and Linux) before merging.
+- Changes land through the merge queue: the pull request runs the fast
+  Linux checks, the queue runs the full set (Rust on Windows, macOS and
+  Linux, Android, end-to-end) on the merged result, and only a green entry
+  reaches `main`. `CI summary` is the required check.
 - One feature per pull request, squash-merged, branch deleted afterwards.
 
 ## Shipping a version
@@ -26,7 +28,7 @@ Semantic versioning:
    (`AnixOps-SSH-<OS>` artifacts; CI builds them because the version
    changed, `scripts/ci-changes.sh`). Merging is the release, so test first.
    For a patch release, the checks touching the fix are enough.
-3. Merge. `tag.yml` sees the new version on `main`, checks that the three
+3. Merge (the pull request goes through the merge queue). `tag.yml` sees the new version on `main`, checks that the three
    files agree, tags the merge commit `vX.Y.Z` and runs `release.yml`, which
    builds the installers on all three platforms, signs Windows when the
    Artifact Signing secrets exist and macOS when the Apple secrets exist
