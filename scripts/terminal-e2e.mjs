@@ -468,6 +468,18 @@ async function waitIntegrated(page, timeout = 20000) {
   throw new Error(`shell integration did not start:\n${await outputReport(page)}`);
 }
 
+/** Waits for the page to paint `n` frames: what the app does "next frame"
+ *  (focus into a dialog, focus back to the opener) is done after this. */
+function frames(page, n = 1) {
+  return page.evaluate(
+    (count) => new Promise((resolve) => {
+      const step = (left) => (left <= 0 ? resolve() : requestAnimationFrame(() => step(left - 1)));
+      step(count);
+    }),
+    n,
+  );
+}
+
 /** Types a command and presses Enter, as a person would. */
 async function run(page, command) {
   await page.keyboard.type(command);
@@ -645,8 +657,17 @@ check("窗口", "shortcuts-everywhere", "界面上显示的快捷键在哪里按
   await page.getByRole("dialog").waitFor({ timeout: 2000 }).catch(() => { throw new Error("终端外 Ctrl+Shift+K 没有打开命令面板"); });
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({ state: "detached", timeout: 2000 });
+  await frames(page, 2);
   await page.keyboard.press("Control+Shift+Comma");
-  await page.locator('[data-settings-nav="terminal"]').waitFor({ timeout: 2000 }).catch(() => { throw new Error("终端外 Ctrl+Shift+, 没有打开设置"); });
+  await page.locator('[data-settings-nav="terminal"]').waitFor({ timeout: 2000 }).catch(async () => {
+    const state = await page.evaluate(() => ({
+      active: document.activeElement?.tagName + "." + (document.activeElement?.className || ""),
+      dialogs: document.querySelectorAll("[role=dialog]").length,
+      nav: [...document.querySelectorAll("[data-settings-nav]")].length,
+      rail: document.querySelector("[aria-current]")?.textContent ?? null,
+    }));
+    throw new Error(`终端外 Ctrl+Shift+, 没有打开设置 ${JSON.stringify(state)}`);
+  });
   await page.waitForTimeout(200);
   await page.keyboard.press("Escape");
   await page.locator('[data-settings-nav="terminal"]').waitFor({ state: "detached", timeout: 2000 });
@@ -892,14 +913,44 @@ check("搜索", "find", "Ctrl+Shift+F（⌘F）在输出中查找，显示匹配
   await openHost(page);
   await runAndWait(page, "for i in 1 2 3; do echo needle-$i; done");
   await page.keyboard.press(isMacRun ? "Meta+F" : "Control+Shift+F");
+  // The query goes to the find field only once it has the keyboard; typed
+  // earlier it would reach the shell (a person cannot type that fast).
+  await page.getByRole("textbox", { name: "在终端中查找" }).waitFor({ timeout: 3000 });
+  if (!(await page.evaluate(() => document.activeElement?.getAttribute("aria-label") === "在终端中查找")))
+    throw new Error("按下查找快捷键后，键盘没有立刻进查找框");
   await page.keyboard.type("needle-");
+  // Whatever the shell echoed (the command line, a redrawn prompt), the bar
+  // must count exactly what is in the buffer: ask the buffer, not a constant.
+  const inBuffer = () =>
+    term(page, (t) => {
+      const buffer = t.buffer.active;
+      let text = "";
+      for (let y = 0; y < buffer.length; y++) {
+        const line = buffer.getLine(y);
+        text += (line?.isWrapped ? "" : "\n") + (line?.translateToString(true) ?? "");
+      }
+      return text.split("needle-").length - 1;
+    });
+  const barText = () => page.locator("text=/\\d+\\s*\\/\\s*\\d+/").first().innerText().catch(() => "");
+  let bar = "";
+  let expected = 0;
+  // The bar and the highlights follow the buffer a moment after the last write.
+  for (const deadline = Date.now() + 5000; Date.now() < deadline; await page.waitForTimeout(100)) {
+    expected = await inBuffer();
+    bar = await barText();
+    if (bar.replace(/\s/g, "").endsWith(`/${expected}`)) break;
+  }
   await page.keyboard.press("Enter");
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(200);
+  const afterEnter = await barText();
   await page.screenshot({ path: join(outDir, "find.png") });
-  const bar = await page.locator("text=/\\d+\\s*\\/\\s*\\d+/").first().innerText().catch(() => "");
   await page.keyboard.press("Escape");
-  if (!/\/\s*[34]/.test(bar)) throw new Error(`match count: ${JSON.stringify(bar)}`);
-  return `匹配计数 ${bar.trim()}`;
+  if (expected < 4) throw new Error(`缓冲区里只有 ${expected} 处 needle-（输出 3 行加命令行至少 4）`);
+  if (!bar.replace(/\s/g, "").endsWith(`/${expected}`))
+    throw new Error(`match count: ${JSON.stringify(bar)}，缓冲区里有 ${expected} 处\n${await screen(page, { all: true })}`);
+  const [index] = afterEnter.split("/").map((part) => Number(part.trim()));
+  if (!(index >= 1 && index <= expected)) throw new Error(`回车后位置 ${JSON.stringify(afterEnter)}`);
+  return `匹配计数 ${afterEnter.trim()}（缓冲区 ${expected} 处）`;
 });
 
 check("链接", "url-click", "普通 URL：Ctrl+单击（⌘+单击）用系统浏览器打开", async (page) => {
