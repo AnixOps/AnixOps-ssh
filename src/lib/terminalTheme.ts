@@ -123,7 +123,7 @@ export function terminalTheme(scheme: TerminalScheme = settings().terminalScheme
     foreground: token("--label-1"),
     cursor: token("--accent"),
     cursorAccent: token("--bg"),
-    selectionBackground: token("--accent-soft"),
+    selectionBackground: token("--selection"),
   };
 }
 
