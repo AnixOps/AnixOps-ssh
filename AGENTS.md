@@ -56,11 +56,21 @@ without its lockfile fails CI the same way it would fail the release.
 `npm run lint:workflows` (run by `npm test`) enforces this in every workflow.
 Change a manifest and its lockfile in the same pull request.
 
+Changes land through the GitHub merge queue. A pull request runs the fast
+checks, all on Linux: frontend and screenshots, Rust, end-to-end and terminal
+end-to-end. Merging adds it to the queue, which runs the full set on the
+merged result (Rust on Windows, macOS with iOS, and Linux; Android; both
+end-to-end jobs) and lands it on main only when that is green; main is not
+run again. A nightly run on main saves the Rust caches and is skipped when
+main has not changed. `CI summary` is the one required check and reports in
+every mode. To merge from a session, enable auto-merge (or add the pull
+request to the queue); a plain merge call is refused while the queue is on.
+
 `scripts/ci-changes.sh` decides the rest. `tauri build` (installers) runs on
-main, on manual runs (Actions → CI → Run workflow on the branch), and on pull
-requests that change the version or packaging files. End-to-end and Android
-are skipped when a pull request only touches frontend or docs files. The
-required Rust checks always run.
+manual runs (Actions → CI → Run workflow on the branch) and on pull requests
+that change the version or packaging files; those pull requests also get the
+full set on the pull request itself. End-to-end and Android are skipped when
+a change only touches frontend or docs files. The Rust checks always run.
 
 "Terminal end-to-end (Linux)" runs for every change but docs: the real
 frontend in Chromium (Windows key habits), a real OpenSSH server, and the real

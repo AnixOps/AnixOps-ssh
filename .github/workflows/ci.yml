@@ -1,19 +1,35 @@
 name: CI
 
-# Pull requests run once, as `pull_request` (a branch push no longer starts a
-# second, identical run). main runs everything after each merge. A manual run
-# (Actions, "Run workflow" on a branch) also runs everything, installers
-# included.
+# Changes land on main through the merge queue:
+#
+# - Pull request: the fast checks, all on Linux (frontend and screenshots,
+#   Rust, end-to-end, terminal end-to-end). A pull request that changes the
+#   version or packaging also gets the full set below, installers included,
+#   for the release smoke test (RELEASING.md).
+# - Merge queue (`merge_group`): the full set on the pull request merged onto
+#   the queue's base: Rust on Windows, macOS (with iOS) and Linux, Android,
+#   both end-to-end jobs, frontend. Only a green entry reaches main; a red one
+#   leaves the queue. main itself is not run again.
+# - Nightly (`schedule`): the full set on main, without installers, to save
+#   the Rust caches everything else restores from (caches saved by queue runs
+#   are invisible to other branches) and to catch toolchain drift. Skipped
+#   when main has not changed for a day.
+# - Manual (Actions, "Run workflow" on a branch): everything, installers
+#   included.
+#
+# `CI summary` is the one required check: it reports in every mode and fails
+# when any job that ran failed. scripts/ci-changes.sh decides what runs.
 on:
-  push:
-    branches: [main]
   pull_request:
+  merge_group:
+    types: [checks_requested]
+  schedule:
+    - cron: "23 3 * * *"
   workflow_dispatch:
 
-# A new push to a pull request cancels its older run. Runs on main are never
-# cancelled half-way, so main always ends with a full result and saves the
-# Rust caches the pull requests start from; a newer push only replaces a run
-# that is still waiting.
+# A new push to a pull request cancels its older run. Other runs are never
+# cancelled half-way (each queue entry has a ref of its own, and GitHub
+# cancels an entry's run itself when the entry leaves the queue).
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -28,10 +44,11 @@ env:
   CARGO_PROFILE_TEST_DEBUG: line-tables-only
 
 jobs:
-  # What the change needs: scripts/ci-changes.sh. Frontend- and docs-only pull
-  # requests skip the end-to-end and Android jobs (not required checks; the
-  # Rust jobs always run). Installers are built on main, manual runs, and pull
-  # requests that change the version or packaging.
+  # What the change needs: scripts/ci-changes.sh. Frontend- and docs-only
+  # changes skip the end-to-end and Android jobs (the Rust jobs always run).
+  # Pull requests run on Linux only unless they build installers; the merge
+  # queue, nightly and manual runs add Windows, macOS and Android. Installers
+  # are built on manual runs and for changes to the version or packaging.
   changes:
     name: Decide what to build
     runs-on: ubuntu-latest
@@ -39,17 +56,25 @@ jobs:
       native: ${{ steps.decide.outputs.native }}
       terminal: ${{ steps.decide.outputs.terminal }}
       installers: ${{ steps.decide.outputs.installers }}
+      full: ${{ steps.decide.outputs.full }}
+      rust_os: ${{ steps.decide.outputs.rust_os }}
+      skip: ${{ steps.decide.outputs.skip }}
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 2
+          # A queue entry is diffed against the queue's base, which may be
+          # more than one commit back.
+          fetch-depth: ${{ github.event_name == 'merge_group' && 0 || 2 }}
       - id: decide
         env:
           EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: scripts/ci-changes.sh | tee -a "$GITHUB_OUTPUT"
 
   frontend:
     name: Frontend and screenshots
+    needs: changes
+    if: needs.changes.outputs.skip != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -95,14 +120,16 @@ jobs:
             package-lock.json
           if-no-files-found: ignore
 
-  # Required checks: runs on every pull request, whatever it changes.
+  # Runs for every change, whatever it touches: Linux on pull requests,
+  # Windows, macOS and Linux in the merge queue (ci-changes.sh, `rust_os`).
   rust:
     name: Rust (${{ matrix.os }})
     needs: changes
+    if: needs.changes.outputs.skip != 'true'
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-22.04]
+        os: ${{ fromJSON(needs.changes.outputs.rust_os) }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -129,8 +156,9 @@ jobs:
           targets: ${{ runner.os == 'macOS' && 'aarch64-apple-ios,aarch64-apple-ios-sim' || '' }}
       - uses: Swatinem/rust-cache@v2
         with:
-          # Pull requests start from main's cache and do not save their own:
-          # many branch caches would push main's out of the 10 GB limit.
+          # Pull requests and queue entries start from main's cache and do not
+          # save their own: many branch caches would push main's out of the
+          # 10 GB limit. The nightly run on main saves it.
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # Release builds install exactly what the lockfiles say; so does CI, so
       # a green CI run means the release install works (npm ci fails on a
@@ -188,9 +216,10 @@ jobs:
           # The Xcode project is checked in; generate it only when it is missing.
           [ -d src-tauri/gen/apple ] || npx tauri ios init --ci 2>&1 | tee logs/ios-init.log
           npx tauri ios build --debug --target aarch64-sim --ci 2>&1 | tee logs/ios-build.log
-      # Installers: main, manual runs, and pull requests that change the
-      # version or packaging (scripts/ci-changes.sh). A pull request without
-      # them is still compiled, linted and tested on every platform above.
+      # Installers: manual runs, and changes to the version or packaging
+      # (scripts/ci-changes.sh), on the pull request and again in the queue.
+      # Without them a change is still compiled, linted and tested on every
+      # platform above in the merge queue.
       # Windows: the bundle goes through the same sign command as a release
       # (scripts/windows-sign.ps1), with a throwaway self-signed certificate
       # instead of Artifact Signing, so a broken signing setup shows up here
@@ -242,7 +271,7 @@ jobs:
   e2e:
     name: End-to-end (Linux)
     needs: changes
-    if: needs.changes.outputs.native == 'true'
+    if: needs.changes.outputs.skip != 'true' && needs.changes.outputs.native == 'true'
     runs-on: ubuntu-22.04
     defaults:
       run:
@@ -293,7 +322,7 @@ jobs:
   terminal-e2e:
     name: Terminal end-to-end (Linux)
     needs: changes
-    if: needs.changes.outputs.terminal == 'true'
+    if: needs.changes.outputs.skip != 'true' && needs.changes.outputs.terminal == 'true'
     runs-on: ubuntu-22.04
     defaults:
       run:
@@ -340,10 +369,14 @@ jobs:
   # Mobile prototype (docs/mobile-prototype.md): the engine crates build for
   # Android, and the Tauri app builds a debug APK with the runner's SDK and NDK.
   # Nothing is signed or published; the APK is an artifact for trying on a phone.
+  # Merge queue, nightly and manual runs (and pull requests that build
+  # installers); not the fast pull request checks.
   android:
     name: Android (debug APK)
     needs: changes
-    if: needs.changes.outputs.native == 'true'
+    if: >-
+      needs.changes.outputs.skip != 'true' &&
+      needs.changes.outputs.native == 'true' && needs.changes.outputs.full == 'true'
     runs-on: ubuntu-22.04
     defaults:
       run:
@@ -435,16 +468,20 @@ jobs:
 
   # Publishes logs and screenshots to the `ci-results/<branch>` branch so they
   # can be read with plain git (no API token or log download needed). Pull
-  # requests from forks cannot push and are left out.
+  # requests from forks cannot push and are left out. A merge queue entry
+  # publishes to its pull request's branch (the full results replace the fast
+  # ones), so cleanup.yml still removes them with the branch.
   report:
     name: Publish results
     if: >-
-      always() && (github.event_name != 'pull_request' ||
+      always() && needs.changes.outputs.skip != 'true' &&
+      (github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository)
     needs: [changes, frontend, rust, e2e, terminal-e2e, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      pull-requests: read
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -454,19 +491,33 @@ jobs:
         env:
           NATIVE: ${{ needs.changes.outputs.native }}
           INSTALLERS: ${{ needs.changes.outputs.installers }}
+          FULL: ${{ needs.changes.outputs.full }}
+          EVENT: ${{ github.event_name }}
+          QUEUE_REF: ${{ github.event.merge_group.head_ref }}
+          GH_TOKEN: ${{ github.token }}
           FRONTEND: ${{ needs.frontend.result }}
           RUST: ${{ needs.rust.result }}
           E2E: ${{ needs.e2e.result }}
           TERMINAL_E2E: ${{ needs.terminal-e2e.result }}
           ANDROID: ${{ needs.android.result }}
           BRANCH: ${{ github.head_ref || github.ref_name }}
-          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
         run: |
+          queue_note=""
+          if [ "$EVENT" = "merge_group" ]; then
+            # refs/heads/gh-readonly-queue/main/pr-<N>-<sha>
+            pr=$(sed -E 's#.*/pr-([0-9]+)-[0-9a-f]+$#\1#' <<< "$QUEUE_REF")
+            BRANCH=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq .head.ref 2>/dev/null) || BRANCH=""
+            [ -n "$BRANCH" ] || BRANCH="merge-queue/pr-$pr"
+            queue_note="- Merge queue entry for PR #$pr"
+          fi
           mkdir -p results && cd results
           {
             echo "# CI results for ${BRANCH} @ ${SHA::7}"
             echo
             echo "- Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo "- Mode: $([ "$FULL" = true ] && echo full || echo fast) (event: ${EVENT})"
+            [ -z "$queue_note" ] || echo "$queue_note"
             echo "- Native jobs needed: ${NATIVE}; installers built: ${INSTALLERS}"
             echo "- Frontend and screenshots: ${FRONTEND}"
             echo "- Rust (all platforms; iOS runs in the macOS job): ${RUST}"
@@ -480,3 +531,55 @@ jobs:
           git add -A
           git commit -q -m "CI results for ${SHA::7}"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" "results:refs/heads/ci-results/${BRANCH}"
+
+  # The one required check (branch rules and the merge queue wait for it). It
+  # reports in every mode, so a fast pull request run and a full queue run both
+  # end with it. Jobs `changes` decided to skip are fine; a job that ran and
+  # failed, or was cancelled, fails it. Publishing results does not gate.
+  summary:
+    name: CI summary
+    if: always()
+    needs: [changes, frontend, rust, e2e, terminal-e2e, android]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check every job
+        env:
+          EVENT: ${{ github.event_name }}
+          FULL: ${{ needs.changes.outputs.full }}
+          SKIP: ${{ needs.changes.outputs.skip }}
+          CHANGES: ${{ needs.changes.result }}
+          FRONTEND: ${{ needs.frontend.result }}
+          RUST: ${{ needs.rust.result }}
+          E2E: ${{ needs.e2e.result }}
+          TERMINAL_E2E: ${{ needs.terminal-e2e.result }}
+          ANDROID: ${{ needs.android.result }}
+        run: |
+          mode=$([ "$FULL" = true ] && echo full || echo fast)
+          [ "$SKIP" != true ] || mode="skipped (main unchanged)"
+          {
+            echo "### CI summary: $mode ($EVENT)"
+            echo
+            echo "| Job | Result |"
+            echo "| --- | --- |"
+            echo "| Decide what to build | $CHANGES |"
+            echo "| Frontend and screenshots | $FRONTEND |"
+            echo "| Rust | $RUST |"
+            echo "| End-to-end (Linux) | $E2E |"
+            echo "| Terminal end-to-end (Linux) | $TERMINAL_E2E |"
+            echo "| Android (debug APK) | $ANDROID |"
+            if [ "$mode" = fast ]; then
+              echo
+              echo "Fast pull request checks (Linux). Rust on Windows and macOS, iOS and Android run in the merge queue."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$CHANGES" != success ]; then
+            echo "::error::Decide what to build: $CHANGES"
+            exit 1
+          fi
+          failed=0
+          for job in "frontend=$FRONTEND" "rust=$RUST" "e2e=$E2E" "terminal-e2e=$TERMINAL_E2E" "android=$ANDROID"; do
+            case "${job#*=}" in
+              failure | cancelled) echo "::error::${job%%=*}: ${job#*=}"; failed=1 ;;
+            esac
+          done
+          exit "$failed"
