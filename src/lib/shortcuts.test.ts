@@ -32,6 +32,13 @@ describe("shortcuts on Windows and Linux", () => {
     expect(pc({ key: "ArrowUp" })).toBe("focus-up");
   });
 
+  it("enters copy mode with Ctrl+Shift+X, never with plain Ctrl+X", () => {
+    expect(pc({ key: "X" })).toBe("copy-mode");
+    expect(pc({ key: "x", code: "KeyX" })).toBe("copy-mode");
+    expect(resolveShortcut(key({ key: "x", ctrlKey: true }), false)).toBeNull();
+    expect(pc({ key: "X", altKey: true })).toBeNull();
+  });
+
   it("jumps between prompts with the page keys, not the pane-focus arrows", () => {
     expect(pc({ key: "PageUp" })).toBe("prev-prompt");
     expect(pc({ key: "PageDown" })).toBe("next-prompt");
@@ -72,6 +79,12 @@ describe("shortcuts on macOS", () => {
     expect(mac({ key: "w" })).toBe("close-tab");
     expect(mac({ key: "e" })).toBe("toggle-files");
     expect(mac({ key: "f" })).toBe("find");
+  });
+
+  it("enters copy mode with Cmd+Shift+C; Cmd+X stays the system's", () => {
+    expect(mac({ key: "C", shiftKey: true })).toBe("copy-mode");
+    expect(mac({ key: "x" })).toBeNull();
+    expect(mac({ key: "X", shiftKey: true })).toBeNull();
   });
 
   it("leaves native copy and paste alone", () => {

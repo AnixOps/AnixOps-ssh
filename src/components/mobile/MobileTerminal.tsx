@@ -29,6 +29,7 @@ import {
 import { dynamicTypeScale, haptic, hostAttach, isCjkLanguage, updateMobilePrefs, useMobilePrefs } from "@/lib/mobilePrefs";
 import { onSettings, settings } from "@/lib/settings";
 import { capabilityReply } from "@/lib/terminalInput";
+import { inlineImages } from "@/lib/terminalImages";
 import { disposeTerminal, liveTerminalOptions, terminalOptions, UNICODE_VERSION } from "@/lib/terminalOptions";
 import { terminalFont, terminalTheme, useTerminalScheme } from "@/lib/terminalTheme";
 
@@ -149,6 +150,8 @@ export function MobileTerminal({
     terminal.open(surface);
     terminalRef.current = terminal;
     fitRef.current = fit;
+    // Pictures (imgcat, sixel), with the same limits and setting as the desktop.
+    const images = inlineImages(terminal, settings().terminalInlineImages);
     fit.fit();
 
     const modifiers = () => ({ ctrl: ctrlRef.current.mode !== "off", alt: altRef.current.mode !== "off" });
@@ -367,6 +370,7 @@ export function MobileTerminal({
       controllerRef.current = null;
       sessionRef.current?.close();
       sessionRef.current = null;
+      images.dispose();
       disposeTerminal(terminal);
       terminalRef.current = null;
       fitRef.current = null;

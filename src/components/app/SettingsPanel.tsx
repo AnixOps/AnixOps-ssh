@@ -449,6 +449,13 @@ export function SettingsPage({
                   onClick={() => update({ terminalOsc52: !current.terminalOsc52 })}
                 />
               </SettingsRow>
+              <SettingsRow label={t.inlineImages} hint={t.inlineImagesHint}>
+                <Switch
+                  on={current.terminalInlineImages}
+                  label={t.inlineImages}
+                  onClick={() => update({ terminalInlineImages: !current.terminalInlineImages })}
+                />
+              </SettingsRow>
               <SettingsRow label={t.autoReconnect} hint={t.autoReconnectHint}>
                 <Switch
                   on={current.terminalAutoReconnect}

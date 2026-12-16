@@ -18,6 +18,7 @@ OpenSSH 服务器、真实的会话守护进程和内置 SSH 引擎、应用自�
 | 第二轮：文件面板、连接管理、端口转发、设置（24 项），修复前 | **12 / 24** |
 | 第二轮修复后（全部 62 项） | **62 / 62** |
 | 加上二进制文件双击、专注模式（全部 64 项） | **64 / 64** |
+| 加上内联图片、复制模式、智能选择（3 项；本地没有 Docker，未跑完整 e2e，以 CI 为准） | 待 CI |
 
 ## 终端矩阵
 
@@ -38,6 +39,9 @@ OpenSSH 服务器、真实的会话守护进程和内置 SSH 引擎、应用自�
 | 复制粘贴 | `right-click-menu` | 右键是应用菜单，不是浏览器菜单 | ✅（#109） | ✅ 复制、粘贴、全选、查找、清屏 |
 | 选择 | `triple-click-line` | 三击选整行 | ✅ | ✅ |
 | 选择 | `shift-click-extend` | Shift+单击扩展选区 | ✅ | ✅ |
+| 选择 | `smart-selection` | 智能选择（iTerm2 Smart Selection）：四击选中光标下的路径、网址、IP 等；右键给出打开、快速连接、复制 | ❌ 没有 | 🔧 四击按规则顺序选中整个 token；右键菜单最前面给出对应操作（路径→文件面板，地址→快速连接，网址→打开） |
+| 复制模式 | `copy-mode` | iTerm2 Copy Mode、tmux copy-mode：键盘光标、hjkl/w/b/e、v/V 选择、`/` 搜索、y 复制退出；期间按键不进远端 | ❌ 没有 | 🔧 Ctrl+Shift+X（⌘⇧C）进入，左下角提示条；不支持块选择 |
+| 图片 | `inline-image` | `imgcat`（iTerm2 OSC 1337）、sixel 在终端里显示图片 | ❌ 没有 | 🔧 官方 `@xterm/addon-image`，设置里可关，像素、缓存、序列大小都有上限 |
 | 选择 | `select-in-mouse-app` | 程序开了鼠标时 Shift+拖动仍能选字 | ✅ | ✅（TUI 内鼠标点击本身 🔀「修复 btop 等程序的鼠标点击」） |
 | 滚动 | `wheel-scrollback` | 滚轮翻历史 | ✅ | ✅ |
 | 滚动 | `shift-pageup` | Shift+PageUp/PageDown 翻页 | ✅ | ✅ |

@@ -12,6 +12,8 @@ export interface TerminalTarget {
   /** What closing would interrupt: the running command (shell integration),
    *  "" for a full-screen program, null when the shell is idle or unknown. */
   busy(): string | null;
+  /** Enters copy mode (a keyboard cursor over the buffer), or leaves it. */
+  toggleCopyMode(): void;
   /** Ends the tab's session (closing the tab); unmounting alone only detaches. */
   close(): void;
 }
