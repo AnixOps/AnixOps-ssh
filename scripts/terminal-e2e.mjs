@@ -944,10 +944,17 @@ check("触发器", "trigger-status-and-notify", "终端出现匹配的一行时�
   await runAndWait(page, "printf 'build %s\\n' succeeded");
   const note = await waitNotification(page, /build succeeded/);
   if (!/Build done/.test(note.title)) throw new Error(`标题没有带规则名：${note.title}`);
-  await run(page, "printf 'Remove it? [y/N] '");
-  await page.locator('[role=tab] [data-tab-status="waiting"]').waitFor({ timeout: 3000 });
+  // A program that really waits: `read -p` prints the prompt and stays on that line. (A bare
+  // printf would be followed by the shell's own prompt on the same line, which is not a prompt.)
+  await run(page, "read -p 'Remove it? [y/N] ' answer");
+  const waiting = page.locator('[role=tab] [data-tab-status="waiting"]');
+  await waiting.waitFor({ timeout: 3000 });
   await page.screenshot({ path: join(outDir, "trigger-status-and-notify.png") });
-  return `通知：${note.title}；提示行没有换行也能触发，标签页变为“等待输入”`;
+  // The person answers: typing clears "waiting".
+  await page.keyboard.type("n");
+  await page.keyboard.press("Enter");
+  await waiting.waitFor({ state: "detached", timeout: 3000 });
+  return `通知：${note.title}；提示行没有换行也能触发，标签页变为“等待输入”，键入回答后清除`;
 });
 
 check("触发器", "trigger-never-answers-password", "自动回复规则不会匹配密码提示：保存被拒绝，对话框里写明原因", async (page) => {
