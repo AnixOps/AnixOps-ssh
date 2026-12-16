@@ -824,6 +824,8 @@ check("复制粘贴", "paste-history", "粘贴历史（iTerm2 Paste History）�
   if ((await popup.getByRole("option").count()) !== 1) throw new Error("搜索没有缩小列表");
   await page.keyboard.press("Enter");
   await waitScreen(page, /echo ph-\$/);
+  // The popup fades out first; the keyboard is back in the terminal only once it is gone.
+  await popup.waitFor({ state: "detached" });
   await page.keyboard.press("Enter");
   await waitScreen(page, /^ph-21$/m);
   return "两次粘贴都在历史里，搜索 ph- 只剩一条，回车粘回并执行得到 ph-21";

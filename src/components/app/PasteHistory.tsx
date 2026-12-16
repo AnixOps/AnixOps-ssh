@@ -23,8 +23,12 @@ export function PasteHistory({ onClose, onPaste }: { onClose: () => void; onPast
     listRef.current?.querySelector(`[data-index="${index}"]`)?.scrollIntoView({ block: "nearest" });
   }, [index]);
 
+  // The popup stays on screen while it fades out; a second Enter in that
+  // moment must not paste again.
+  const chosen = useRef(false);
   const choose = (entry: PasteEntry | undefined) => {
-    if (!entry) return;
+    if (!entry || chosen.current) return;
+    chosen.current = true;
     onClose();
     onPaste(entry.text);
   };
