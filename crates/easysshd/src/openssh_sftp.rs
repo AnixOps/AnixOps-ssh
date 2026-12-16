@@ -87,6 +87,11 @@ async fn subsystem(control: &impl Control, deadline: Duration) -> Result<(Sftp, 
 }
 
 impl files::FileTransport for Transport {
+    fn retain_idle(&self) -> bool {
+        // The foreground master waits for every multiplexed client on exit.
+        false
+    }
+
     fn remote_sha256<'a>(&'a self, path: &'a str) -> files::HashFuture<'a> {
         Box::pin(async move {
             timeout(HASH_TIMEOUT, checksum(self, path))

@@ -39,6 +39,12 @@ pub type HashFuture<'a> =
 /// including when opening a channel is cancelled or the queue evicts it.
 pub trait FileTransport: Send + Sync {
     fn remote_sha256<'a>(&'a self, path: &'a str) -> HashFuture<'a>;
+
+    /// Whether the transfer pool may keep this session after a successful
+    /// transfer. An idle channel can delay an interactive SSH master's exit.
+    fn retain_idle(&self) -> bool {
+        true
+    }
 }
 
 impl FileTransport for easyssh_ssh::Session {
@@ -56,6 +62,10 @@ impl FileTransport for Lease {
 impl<T: FileTransport + ?Sized> FileTransport for Box<T> {
     fn remote_sha256<'a>(&'a self, path: &'a str) -> HashFuture<'a> {
         (**self).remote_sha256(path)
+    }
+
+    fn retain_idle(&self) -> bool {
+        (**self).retain_idle()
     }
 }
 
@@ -75,7 +85,9 @@ pub struct SftpEntry {
 }
 
 impl SftpEntry {
-    fn new(sftp: Sftp, transport: impl FileTransport + 'static) -> Self {
+    /// Pair an open SFTP channel with the transport that owns its resources
+    /// and checks file hashes on the same host.
+    pub fn new(sftp: Sftp, transport: impl FileTransport + 'static) -> Self {
         Self {
             sftp,
             transport: Box::new(transport),
@@ -152,9 +164,11 @@ impl Pool {
         lock(&self.idle).pop()
     }
 
-    /// Keeps `entry` for the next transfer and closes what is not used for a
-    /// while.
+    /// Keep reusable sessions for the next transfer until the idle timeout.
     fn give_back(self: &Arc<Self>, entry: Arc<SftpEntry>) {
+        if !entry.transport.retain_idle() {
+            return;
+        }
         lock(&self.idle).push(entry);
         let seen = self.epoch.fetch_add(1, Ordering::Relaxed) + 1;
         let pool = self.clone();
@@ -1829,6 +1843,10 @@ mod tests {
     }
 
     impl FileTransport for OtherTransport {
+        fn retain_idle(&self) -> bool {
+            false
+        }
+
         fn remote_sha256<'a>(&'a self, path: &'a str) -> HashFuture<'a> {
             Box::pin(async move {
                 if path == "/failed" {
@@ -1837,6 +1855,28 @@ mod tests {
                 Ok(self.digest.clone())
             })
         }
+    }
+
+    #[tokio::test]
+    async fn the_pool_releases_a_boxed_transport_that_opts_out_of_idle_reuse() {
+        let pool = Files::default().pool("control");
+        let (client, mut server) = tokio::io::duplex(1024);
+        let (sftp, ()) = tokio::join!(Sftp::over(client), async {
+            // Only the SFTP v3 INIT / VERSION exchange is needed.
+            server.read_exact(&mut [0; 9]).await.unwrap();
+            server
+                .write_all(&[0, 0, 0, 5, 2, 0, 0, 0, 3])
+                .await
+                .unwrap();
+        });
+        let owner = Arc::new(());
+        let transport: Box<dyn FileTransport> = Box::new(OtherTransport {
+            digest: None,
+            _owner: owner.clone(),
+        });
+        pool.give_back(Arc::new(SftpEntry::new(sftp.unwrap(), transport)));
+        assert!(pool.take().is_none());
+        assert_eq!(Arc::strong_count(&owner), 1);
     }
 
     #[tokio::test]
