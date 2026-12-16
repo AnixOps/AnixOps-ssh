@@ -2136,8 +2136,18 @@ check("连接管理", "new-host-form", "新建主机：地址和凭据在前、�
   const address = dialog.getByLabel("主机", { exact: true });
   if (!(await address.evaluate((el) => el === document.activeElement))) throw new Error("打开后焦点不在地址栏");
   const top = async (locator) => (await locator.first().boundingBox())?.y ?? Infinity;
-  if ((await top(dialog.getByText("已保存的凭据"))) > (await top(dialog.getByLabel("名称"))))
+  const credentials = dialog.getByRole("button", { name: "登录凭据" });
+  if ((await top(credentials)) > (await top(dialog.getByLabel("名称"))))
     throw new Error("凭据排在名称后面");
+  const password = dialog.getByLabel("保存密码", { exact: true });
+  if (await password.isVisible()) throw new Error("新建主机时应收起凭据");
+  await credentials.press("Enter");
+  await password.fill("preview-only");
+  await credentials.click();
+  await credentials.click();
+  if ((await password.inputValue()) !== "preview-only") throw new Error("折叠凭据时丢失了输入");
+  await password.fill("");
+  await credentials.click();
   if (await dialog.getByLabel("跳板机").isVisible()) throw new Error("跳板机等高级项没有折叠");
   await address.fill("e2e-saved.example");
   await dialog.getByRole("button", { name: "保存", exact: true }).click();
@@ -2185,6 +2195,25 @@ check("连接管理", "quick-connect", "在主机搜索框输入 user@host:port 
   await waitScreen(page, /keyuser@/);
   const tab = await page.getByRole("tab").first().innerText();
   return `回车后打开标签“${tab.split("\n")[0]}”并连上`;
+});
+
+check("连接管理", "quick-connect-saved", "粘贴已有主机的 SSH 命令，侧栏和命令面板都优先使用已保存的配置", async (page) => {
+  const query = "ssh deploy@10.0.1.11";
+  await page.keyboard.press(`${mod}+Shift+K`);
+  const palette = page.getByRole("combobox");
+  await palette.fill(query);
+  const selected = page.getByRole("option", { selected: true });
+  if (!/prod-web-01/.test(await selected.innerText())) throw new Error("命令面板没有选中已保存的主机");
+  await palette.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+  const search = page.getByRole("textbox", { name: "搜索主机" });
+  await search.fill(query);
+  if (await page.locator("[data-host-row]").count() !== 1) throw new Error("粘贴命令后应只有一个已保存的主机");
+  await search.press("Enter");
+  await page.locator(".xterm-screen").last().waitFor();
+  await waitScreen(page, /keyuser@/);
+  if (!/prod-web-01/.test(await page.getByRole("tab").first().innerText())) throw new Error("打开的不是已保存的主机");
+  return "两处都匹配 prod-web-01，没有新增临时连接";
 });
 
 check("连接管理", "search-enter", "搜索主机后回车连接第一个结果（Termius、Royal TSX）", async (page) => {

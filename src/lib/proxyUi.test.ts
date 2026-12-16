@@ -4,6 +4,7 @@ import {
   cleanProxy,
   isAnixopsNet,
   newProxy,
+  proxyConflict,
   proxyLabel,
   proxyReady,
   withKind,
@@ -43,6 +44,17 @@ describe("proxy settings in the host editor", () => {
       username: null,
     });
     expect(cleanProxy({ kind: "socks5", host: "p", port: 1080, username: " me " })?.username).toBe("me");
+  });
+
+  it("flags OpenSSH and X11 with a proxy, respecting the host override", () => {
+    const proxy = ANIXOPS_NET_PROXY;
+    expect(proxyConflict({ forwardX11: true }, "openssh")).toBeNull();
+    expect(proxyConflict({ proxy, forwardX11: true, engine: "russh" }, "russh")).toBe("x11");
+    expect(proxyConflict({ proxy, engine: "openssh" }, "russh")).toBe("openssh");
+    expect(proxyConflict({ proxy, engine: "auto" }, "openssh")).toBe("openssh");
+    expect(proxyConflict({ proxy }, "openssh")).toBe("openssh");
+    expect(proxyConflict({ proxy, engine: "russh" }, "openssh")).toBeNull();
+    expect(proxyConflict({ proxy, engine: "auto" }, "russh")).toBeNull();
   });
 
   it("labels an address without the login, with brackets for IPv6", () => {
