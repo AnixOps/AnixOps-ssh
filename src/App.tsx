@@ -81,6 +81,7 @@ import { FirstRunPrompt } from "@/components/app/FirstRunPrompt";
 import { appShortcut, inTerminal, type AppShortcut } from "@/lib/shortcuts";
 import { focusTerminal, terminalFor } from "@/lib/terminals";
 import type { BridgeDeps } from "@/lib/mcpBridge";
+import { onOpenInFilesRequested, onQuickConnectRequested } from "@/lib/terminalActions";
 import { cn } from "@/lib/utils";
 
 let nextTab = 1;
@@ -617,6 +618,17 @@ export function App() {
   const setFilesOpen = useCallback((key: string, filesOpen: boolean) => {
     setTabs((current) => current.map((tab) => (tab.key === key && tab.hostId ? { ...tab, filesOpen, filesMounted: true } : tab)));
   }, []);
+  // The terminal's smart-selection menu: connect to an address, show a path.
+  useEffect(() => onQuickConnectRequested(quickConnect), [quickConnect]);
+  useEffect(
+    () =>
+      onOpenInFilesRequested((hostId) => {
+        // The tab in front if it is that host's, else the first tab of the host.
+        const tab = tabs.find((candidate) => candidate.key === activeKey && candidate.hostId === hostId) ?? tabs.find((candidate) => candidate.hostId === hostId);
+        if (tab) setFilesOpen(tab.key, true);
+      }),
+    [tabs, activeKey, setFilesOpen],
+  );
 
   const setMonitorOpen = useCallback((key: string, monitorOpen: boolean) => {
     rememberMonitorOpen(monitorOpen);
@@ -709,6 +721,7 @@ export function App() {
       else if (action === "focus-next") updatePanes(activeTab.key, (state) => cycleFocus(state, 1));
       else if (action === "focus-previous") updatePanes(activeTab.key, (state) => cycleFocus(state, -1));
       else if (action === "toggle-maximise") updatePanes(activeTab.key, toggleMaximise);
+      else if (action === "copy-mode") terminalFor(activeTab.panes.focused)?.toggleCopyMode();
       else if (action === "toggle-broadcast-tab") guardedToggleTab(activeTab.key);
       else guardedToggleGlobal(activeTab.key);
     },
@@ -752,6 +765,11 @@ export function App() {
       else if (shortcut === "split-down") paneAction("split-down");
       else if (shortcut === "toggle-broadcast") paneAction("toggle-broadcast-tab");
       else if (shortcut === "toggle-maximise") paneAction("toggle-maximise");
+      // Inside a terminal the terminal itself enters copy mode.
+      else if (shortcut === "copy-mode") {
+        if (here) return;
+        paneAction("copy-mode");
+      }
       else if (shortcut && focusShortcuts[shortcut]) {
         const direction = focusShortcuts[shortcut];
         if (activeKey && direction) updatePanes(activeKey, (state) => moveFocus(state, direction));

@@ -38,6 +38,7 @@ export const shortcutTable: ShortcutRow[] = [
   { id: "toggle-files", group: "terminal", title: () => t.toggleFiles, pc: "Ctrl+Shift+E", mac: "⌘E" },
   { id: "find", group: "terminal", title: () => t.find, pc: "Ctrl+Shift+F", mac: "⌘F" },
   { id: "clear-terminal", group: "terminal", title: () => t.clearTerminal, pc: "", mac: "⌘K" },
+  { id: "copy-mode", group: "terminal", title: () => t.copyMode, pc: "Ctrl+Shift+X", mac: "⌘⇧C" },
   { id: "copy", group: "terminal", title: () => t.copy, pc: "Ctrl+Shift+C", mac: "⌘C" },
   { id: "paste", group: "terminal", title: () => t.paste, pc: "Ctrl+Shift+V", mac: "⌘V" },
   { id: "zoom-in", group: "terminal", title: () => t.zoomIn, pc: "Ctrl+=", mac: "⌘+" },

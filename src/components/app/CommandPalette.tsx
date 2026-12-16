@@ -6,6 +6,7 @@ import {
   Keyboard,
   Settings,
   FolderOpen,
+  TextCursorInput,
   Activity,
   Maximize2,
   Minimize2,
@@ -51,7 +52,8 @@ export type PaneAction =
   | "focus-previous"
   | "toggle-maximise"
   | "toggle-broadcast-tab"
-  | "toggle-broadcast-all";
+  | "toggle-broadcast-all"
+  | "copy-mode";
 
 interface PaneEntry {
   id: string;
@@ -170,6 +172,7 @@ export function CommandPalette({
                   },
                 ]
               : []),
+            { id: "copy-mode", title: t.copyMode, icon: TextCursorInput, hint: shortcutHint("copy-mode"), action: "copy-mode" },
             {
               id: "broadcast-tab",
               title: t.broadcastTab,

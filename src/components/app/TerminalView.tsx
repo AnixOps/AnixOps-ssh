@@ -5,7 +5,7 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { CaseSensitive, ChevronDown, ChevronUp, ClipboardPaste, Copy, Eraser, LoaderCircle, Pencil, Regex, RotateCw, Search, SquareArrowOutUpRight, TextSelect, Unplug, WholeWord, X } from "lucide-react";
+import { Cable, CaseSensitive, ChevronDown, ChevronUp, ClipboardPaste, Copy, Eraser, FolderOpen, LoaderCircle, Pencil, Regex, RotateCw, Search, SquareArrowOutUpRight, TextSelect, Unplug, WholeWord, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CompletionPopup, type PopupPlacement } from "@/components/app/CompletionPopup";
@@ -80,6 +80,10 @@ import {
 } from "@/lib/terminalSession";
 import { searchDecorations, terminalFont, terminalTheme, useTerminalScheme } from "@/lib/terminalTheme";
 import { createTerminalTransfer } from "@/lib/terminalTransferFiles";
+import { copyModeKey, copySelection as copyModeSelection, scrollTopFor, startCopyMode, type CopyBuffer, type CopyEffect, type CopyState } from "@/lib/copyMode";
+import { addressOf, smartActions, smartTokenAtCell, type BufferLike, type SmartToken } from "@/lib/smartSelection";
+import { requestOpenInFiles, requestQuickConnect } from "@/lib/terminalActions";
+import { inlineImages } from "@/lib/terminalImages";
 import { cn } from "@/lib/utils";
 
 /** Font zoom stays within what stays legible and fits a window. */
@@ -181,6 +185,14 @@ export function TerminalView({
   const transfer = useMemo(createTerminalTransfer, []);
   useEffect(() => () => transfer.dispose(), [transfer]);
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
+  /** The token under a right-click, whose actions lead the menu. */
+  const [smart, setSmart] = useState<SmartToken | null>(null);
+  /** Copy mode: the keyboard cursor's box in the pane, null while it is off. */
+  const [copyUi, setCopyUi] = useState<{ selecting: boolean; cursor: { left: number; top: number; width: number; height: number } | null } | null>(null);
+  /** What the find bar's Enter does in copy mode: the search direction `/` or `?` chose. */
+  const copyApiRef = useRef<{ active: () => boolean; redraw: () => void; searchFrom: () => void; searchDone: () => void } | null>(null);
+  const copySearchBackwardRef = useRef(false);
+  const copySearchRef = useRef<(forward: boolean) => void>(() => {});
   const actionsRef = useRef({ copy: () => {}, paste: () => {}, clear: () => {} });
   const metaRef = useRef<SessionMeta>({});
   const alertsRef = useRef<SessionAlerts | null>(null);
@@ -263,6 +275,8 @@ export function TerminalView({
       }
     };
     applyRenderer(settings().terminalLigatures);
+    // Pictures (imgcat, sixel) after the renderer, so the addon's layers sit on the screen the renderer drew.
+    const images = inlineImages(terminal, settings().terminalInlineImages);
     fit.fit();
     // Output is written once per frame. The daemon protocol has no flow
     // control to pause reads, so this only coalesces (see outputBuffer.ts).
@@ -392,9 +406,134 @@ export function TerminalView({
     };
     container.addEventListener("wheel", onZoomWheel, { capture: true, passive: false });
 
+    // Copy mode: a keyboard cursor over the buffer (iTerm2 Copy Mode, tmux
+    // copy-mode-vi). The reducer is in lib/copyMode.ts; this applies it.
+    let copy: CopyState | null = null;
+    const copyBuffer = (): CopyBuffer => {
+      const buffer = terminal.buffer.active;
+      const cache = new Map<number, string[]>();
+      return {
+        length: buffer.length,
+        cols: terminal.cols,
+        rows: terminal.rows,
+        cells(row) {
+          let cells = cache.get(row);
+          if (!cells) {
+            const line = buffer.getLine(row);
+            cells = [];
+            for (let x = 0; x < terminal.cols; x += 1) {
+              const cell = line?.getCell(x);
+              cells.push(cell && cell.getWidth() === 0 ? "" : cell?.getChars() || " ");
+            }
+            cache.set(row, cells);
+          }
+          return cells;
+        },
+      };
+    };
+    const placeCopyCursor = () => {
+      const wrapper = wrapperRef.current;
+      const screen = container.querySelector<HTMLElement>(".xterm-screen");
+      if (!copy || !wrapper || !screen) return setCopyUi(null);
+      const box = wrapper.getBoundingClientRect();
+      const grid = screen.getBoundingClientRect();
+      const cellW = grid.width / terminal.cols;
+      const cellH = grid.height / terminal.rows;
+      const row = copy.y - terminal.buffer.active.viewportY;
+      const wide = terminal.buffer.active.getLine(copy.y)?.getCell(copy.x + 1)?.getWidth() === 0;
+      setCopyUi({
+        selecting: copy.select !== "none",
+        cursor:
+          row < 0 || row >= terminal.rows
+            ? null
+            : { left: grid.left - box.left + copy.x * cellW, top: grid.top - box.top + row * cellH, width: cellW * (wide ? 2 : 1), height: cellH },
+      });
+    };
+    const showCopyState = () => {
+      if (!copy) return;
+      const buffer = copyBuffer();
+      const selection = copyModeSelection(copy, buffer);
+      if (selection) terminal.select(selection.col, selection.row, selection.length);
+      else terminal.clearSelection();
+      const top = terminal.buffer.active.viewportY;
+      const wanted = scrollTopFor(copy.y, top, terminal.rows);
+      if (wanted !== top) terminal.scrollToLine(wanted);
+      placeCopyCursor();
+    };
+    const enterCopyMode = () => {
+      const buffer = copyBuffer();
+      const active = terminal.buffer.active;
+      const selected = terminal.hasSelection() ? terminal.getSelectionPosition() : undefined;
+      // From the selection's start when there is one, else from the shell's cursor.
+      copy = startCopyMode(selected ? { x: selected.start.x, y: selected.start.y } : { x: active.cursorX, y: active.baseY + active.cursorY }, buffer);
+      terminal.clearSelection();
+      terminal.focus();
+      showCopyState();
+    };
+    const exitCopyMode = () => {
+      if (!copy) return;
+      copy = null;
+      terminal.clearSelection();
+      setCopyUi(null);
+      terminal.focus();
+    };
+    const copyEffect = (effect: CopyEffect) => {
+      if (effect.type === "exit") exitCopyMode();
+      else if (effect.type === "copy") {
+        const text = terminal.getSelection();
+        if (text) void copyText(text).catch(console.error);
+        exitCopyMode();
+      } else if (effect.type === "search") {
+        copySearchBackwardRef.current = effect.direction === "backward";
+        setFindOpen(true);
+        window.requestAnimationFrame(() => findInputRef.current?.select());
+      } else {
+        // n repeats in the direction of the last search, N goes the other way.
+        copySearchRef.current(copySearchBackwardRef.current === effect.reverse);
+      }
+    };
+    copyApiRef.current = {
+      active: () => copy !== null,
+      redraw: showCopyState,
+      // The search starts at the copy cursor: one cell is selected there for the addon to continue from.
+      searchFrom: () => copy && terminal.select(copy.x, copy.y, 1),
+      // The cursor moves to the match the search selected; a visual selection is redrawn from it.
+      searchDone: () => {
+        const found = terminal.getSelectionPosition();
+        if (copy && found) copy = { ...copy, x: found.start.x, y: found.start.y };
+        showCopyState();
+      },
+    };
+    const copyViewUpdate = [terminal.onScroll(() => copy && placeCopyCursor()), terminal.onResize(() => copy && placeCopyCursor())];
+    const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "AltGraph", "Dead", "Process"]);
+    const copyKeyEvent = (event: KeyboardEvent) => {
+      if (!copy || event.type !== "keydown") return;
+      event.preventDefault();
+      if (MODIFIER_KEYS.has(event.key) || event.metaKey || event.altKey) return;
+      const step = copyModeKey(copy, { key: event.key, ctrl: event.ctrlKey }, copyBuffer());
+      if (!step.handled) return;
+      copy = step.state;
+      if (step.effect) copyEffect(step.effect);
+      showCopyState();
+    };
+
     // The key the list took on keydown; its keypress and keyup are dropped too.
     let swallowed: string | null = null;
     terminal.attachCustomKeyEventHandler((event) => {
+      if (copy) {
+        // Copy mode takes every key, so nothing is typed on the host. The
+        // app's own shortcuts (tabs, panes, the list) still work.
+        const shortcut = event.type === "keydown" ? appShortcut(event) : null;
+        if (shortcut === "copy-mode") {
+          event.preventDefault();
+          exitCopyMode();
+          return false;
+        }
+        if (!shortcut) {
+          copyKeyEvent(event);
+          return false;
+        }
+      }
       if (event.type === "keydown") {
         if (controller.handleKey(event)) {
           event.preventDefault();
@@ -439,6 +578,8 @@ export function TerminalView({
         if (selection) void copyText(selection);
       } else if (shortcut === "paste") {
         void pasteText().then((text) => text && routePaste(text));
+      } else if (shortcut === "copy-mode") {
+        enterCopyMode();
       } else if (shortcut === "find") {
         setFindOpen(true);
         window.requestAnimationFrame(() => findInputRef.current?.select());
@@ -470,6 +611,8 @@ export function TerminalView({
         if (data === "\r") startRef.current();
         return;
       }
+      // Typing (not xterm's own replies to the host) is held back in copy mode.
+      if (copy && typing) return;
       if (transfer.input(data)) return;
       controller.input(data);
       sessionRef.current?.write(data);
@@ -522,12 +665,18 @@ export function TerminalView({
         production: productionRef.current,
       });
     function routePaste(text: string) {
+      if (copy) return;
       const count = receivers().length;
       if (count === 0 ? singleNeedsConfirm(text) : pasteNeedsConfirm(text, count)) setPendingPaste({ text, count });
       else if (count === 0) terminal.paste(text);
       else pasteEverywhere(text, true);
     }
     const onPaste = (event: ClipboardEvent) => {
+      if (copy) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       const text = event.clipboardData?.getData("text") ?? "";
       if (!text || (receivers().length === 0 && !singleNeedsConfirm(text))) return;
       event.preventDefault();
@@ -565,6 +714,38 @@ export function TerminalView({
       } else setMenuAt({ x: event.clientX, y: event.clientY });
     };
     container.addEventListener("contextmenu", onContextMenu);
+
+    // Smart selection (iTerm2): a quadruple click selects the token under the
+    // pointer; a right-click on one adds its actions to the menu. Ctrl-click
+    // stays the link's, double and triple click stay word and line.
+    const bufferLike = (): BufferLike => terminal.buffer.active;
+    const tokenAt = (event: MouseEvent) => {
+      const screen = container.querySelector<HTMLElement>(".xterm-screen");
+      if (!screen) return null;
+      const grid = screen.getBoundingClientRect();
+      const col = Math.floor((event.clientX - grid.left) / (grid.width / terminal.cols));
+      const line = Math.floor((event.clientY - grid.top) / (grid.height / terminal.rows));
+      if (col < 0 || col >= terminal.cols || line < 0 || line >= terminal.rows) return null;
+      return smartTokenAtCell(bufferLike(), col, terminal.buffer.active.viewportY + line, terminal.cols);
+    };
+    const onSmartClick = (event: MouseEvent) => {
+      if (event.button !== 0 || event.detail !== 4) return;
+      if (terminal.modes.mouseTrackingMode !== "none" && !event.shiftKey) return;
+      const hit = tokenAt(event);
+      if (!hit) return;
+      terminal.select(hit.selection.col, hit.selection.row, hit.selection.length);
+      if (settings().terminalCopyOnSelect) copySelection();
+    };
+    container.addEventListener("mouseup", onSmartClick);
+    const smartMenu = (event: MouseEvent) => {
+      // Selected text keeps the plain menu (its Copy is the selection's).
+      if (terminal.hasSelection() || settings().terminalRightClick === "paste") return setSmart(null);
+      if (terminal.modes.mouseTrackingMode !== "none" && !event.shiftKey && !(isMac && event.altKey)) return setSmart(null);
+      const hit = tokenAt(event);
+      if (hit) terminal.select(hit.selection.col, hit.selection.row, hit.selection.length);
+      setSmart(hit?.token ?? null);
+    };
+    container.addEventListener("contextmenu", smartMenu, true);
 
     // XTGETTCAP: Neovim and others ask whether 24-bit colour and undercurl work.
     const capabilities = terminal.parser.registerDcsHandler({ intermediates: "+", final: "q" }, (data) => {
@@ -762,6 +943,7 @@ export function TerminalView({
       connected: () => sessionRef.current !== null,
       focus: () => terminal.focus(),
       setAlertNext: (on) => alerts.setAlertNext(on),
+      toggleCopyMode: () => (copy ? exitCopyMode() : enterCopyMode()),
       busy() {
         if (!sessionRef.current) return null;
         const command = integrationRef.current?.running();
@@ -806,6 +988,7 @@ export function TerminalView({
       terminal.options.fontSize = zoomedSize(next.terminalFontSize);
       Object.assign(terminal.options, liveTerminalOptions(next, terminalFont()));
       applyRenderer(next.terminalLigatures);
+      images.apply(next.terminalInlineImages);
       updateTheme();
       if (container.clientWidth > 0) fit.fit();
     });
@@ -838,6 +1021,12 @@ export function TerminalView({
       container.removeEventListener("paste", onPaste, true);
       container.removeEventListener("mouseup", onMouseUp);
       container.removeEventListener("contextmenu", onContextMenu);
+      container.removeEventListener("contextmenu", smartMenu, true);
+      container.removeEventListener("mouseup", onSmartClick);
+      for (const listener of copyViewUpdate) listener.dispose();
+      copyApiRef.current = null;
+      copy = null;
+      setCopyUi(null);
       container.removeEventListener("wheel", onZoomWheel, { capture: true });
       osc52.dispose();
       capabilities.dispose();
@@ -859,6 +1048,7 @@ export function TerminalView({
       sessionRef.current?.detach();
       sessionRef.current = null;
       e2eTerminals?.delete(tabKey);
+      images.dispose();
       disposeTerminal(terminal);
       terminalRef.current = null;
     };
@@ -901,6 +1091,15 @@ export function TerminalView({
     }
   };
 
+  // Copy mode searches from the keyboard cursor and moves it to the match.
+  copySearchRef.current = (forward) => {
+    const api = copyApiRef.current;
+    if (!api?.active() || !query) return;
+    api.searchFrom();
+    find(forward);
+    api.searchDone();
+  };
+
   // Highlights follow the text and the toggles as they change.
   useEffect(() => {
     if (!findOpen) return;
@@ -912,14 +1111,44 @@ export function TerminalView({
     setFindOpen(false);
     setResults(null);
     searchRef.current?.clearDecorations();
+    // In copy mode the incremental match is let go: the cursor and its selection come back.
+    copyApiRef.current?.redraw();
     terminalRef.current?.focus();
   };
 
   const closeMenu = useCallback(() => {
     setMenuAt(null);
+    setSmart(null);
     terminalRef.current?.focus();
   }, []);
+  /** What the token under the right-click offers (iTerm2's smart selection actions). */
+  const smartItems: MenuEntry[] = (() => {
+    if (!smart) return [];
+    const copyLabel = { url: t.smartCopyLink, path: t.smartCopyPath, ipv4: t.smartCopyAddress, ipv6: t.smartCopyAddress, hostport: t.smartCopyAddress }[smart.kind as string] ?? t.smartCopyToken;
+    const address = addressOf(smart);
+    const entries: MenuEntry[] = [];
+    for (const action of smartActions(smart)) {
+      if (action === "open-url") {
+        entries.push({ key: "smart-open", label: t.smartOpenLink, icon: <SquareArrowOutUpRight />, onSelect: () => void openUrl(smart.text).catch(console.error) });
+      } else if (action === "open-in-files") {
+        // Only a remote host has a files pane.
+        if (hostId) entries.push({ key: "smart-files", label: t.smartOpenInFiles, icon: <FolderOpen />, onSelect: () => requestOpenInFiles(hostId, smart.text) });
+      } else if (action === "quick-connect" && address) {
+        const target = { user: null, host: address.host, port: address.port ?? 22 };
+        entries.push({
+          key: "smart-connect",
+          label: t.smartQuickConnect.replace("{target}", `${address.host}${address.port ? `:${address.port}` : ""}`),
+          icon: <Cable />,
+          onSelect: () => requestQuickConnect(target),
+        });
+      } else if (action === "copy") {
+        entries.push({ key: "smart-copy", label: copyLabel, icon: <Copy />, onSelect: () => void copyText(smart.text).catch(console.error) });
+      }
+    }
+    return entries.length > 0 ? [...entries, "separator"] : [];
+  })();
   const menuItems: MenuEntry[] = [
+    ...smartItems,
     {
       key: "copy",
       label: t.copy,
@@ -978,6 +1207,31 @@ export function TerminalView({
           className={cn("pointer-events-none absolute inset-x-0 top-0 z-sticky h-1", tone === "danger" ? "bg-danger" : "bg-warning")}
         />
       )}
+      {copyUi?.cursor && (
+        <div
+          aria-hidden
+          data-copy-cursor
+          style={copyUi.cursor}
+          className="pointer-events-none absolute z-sticky rounded-xs bg-(--accent) opacity-60 ring-1 ring-(--accent)"
+        />
+      )}
+      <AnimatePresence>
+        {copyUi && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-3 z-dropdown flex justify-start px-4">
+            <motion.div
+              role="status"
+              data-copy-mode-pill
+              aria-label={t.copyModeAria}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0, transition: enter }}
+              exit={{ opacity: 0, y: 6, transition: leave }}
+              className="min-w-0 max-w-full truncate rounded-sm bg-bg-elevated px-2.5 py-1 text-callout font-medium text-label-1 shadow-2 ring-1 ring-separator"
+            >
+              {copyUi.selecting ? t.copyModePillSelecting : t.copyModePill}
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
       <ContextMenu
         label={t.terminalMenu}
         at={menuAt}
@@ -1041,7 +1295,11 @@ export function TerminalView({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Enter") find(!event.shiftKey);
+              if (event.key === "Enter" && copyApiRef.current?.active()) {
+                // `/` searches forward, `?` backward; Shift+Enter turns it round. The bar closes, the cursor sits on the match.
+                copySearchRef.current(copySearchBackwardRef.current === event.shiftKey);
+                closeFind();
+              } else if (event.key === "Enter") find(!event.shiftKey);
             }}
             placeholder={t.find}
             aria-label={t.find}

@@ -8,6 +8,24 @@ const color = (code: string, text: string) => `${ESC}[${code}m${text}${ESC}[0m`;
 
 let previewCount = 0;
 
+/** A 160 x 80 PNG for `imgcat`, drawn by the preview so screenshots show a picture. */
+const PREVIEW_PNG = "iVBORw0KGgoAAAANSUhEUgAAAKAAAABQCAIAAAARP+ljAAABUklEQVR42u3dsRHCMBAEQFVExFAGXZBQEhEBpRBSCuMa6AAs66WXh525Djaz/s7leHmk5Hy7puR5Lyl5lZwUwIABAwYMGDBgwIABAwYMGDBgwIABAwYMGDBgwID/EnhZ3usDeE/AVbRjmAFnug6QBjyRbg9jwBPR9mAGPKNuoDHgSXWjjAHPqxtiDHhq3XZjwLPrNhoD3oFuizFgwIA36R6Op+8ZYww4XvcnbQsz4GTgKt0NxoAzgTfo1hoDDgYeoNvVGHAMcKNulTHgMOCRup2MAQMGPEp3vTFgwIABAwYMGDBgwIABAwYMGDBgwIAB+xYNGLD3YO/BLjoAu8kC7KoSsLtozQbNBt0k3STAgPWD9YM1/AHb6ABsZQewnSxLd5bubFXaqrQ2a23WXjRgi++A/bMBMGDAgAEDBgwYMGDAgAEDBgwYMGDAgAEDBgx4P8AfRxbgTicJexQAAAAASUVORK5CYII=";
+
+/** What `imgcat` sends (the iTerm2 inline image protocol, OSC 1337 File=). */
+export function imgcatSequence(name: string, png: string): string {
+  const label = btoa(name);
+  return `${ESC}]1337;File=name=${label};size=${atob(png).length};inline=1;width=20:${png}\x07`;
+}
+
+/** What `cat notes.txt` prints: tokens that smart selection knows. */
+const PREVIEW_NOTES = [
+  "配置文件位于/etc/nginx/nginx.conf，请检查",
+  "upstream 10.0.1.12:8080 and db.internal:5432",
+  "commit 3f2a9c1d4e fixed https://example.com/issues/42",
+  "contact ops@example.com",
+  "id 123e4567-e89b-12d3-a456-426614174000",
+];
+
 /** A fake session with local echo, so the terminal can be previewed and
  *  screenshotted without a backend. `exit` ends it to show that state. */
 export function previewSession(
@@ -80,6 +98,10 @@ export function previewSession(
     if (command === "ls") {
       const entries = [color("1;34", "app"), color("1;34", "logs"), "deploy.sh", color("32", "start.sh"), "README.md"];
       emit(entries.join("  ") + CRLF);
+    } else if (command.startsWith("imgcat ")) {
+      emit(imgcatSequence(command.slice(7).trim() || "logo.png", PREVIEW_PNG) + CRLF);
+    } else if (command === "cat notes.txt") {
+      emit(PREVIEW_NOTES.join(CRLF) + CRLF);
     } else if (command === "df -h") {
       const rows = [
         "Filesystem      Size  Used Avail Use% Mounted on",

@@ -970,6 +970,75 @@ check("选择", "shift-click-extend", "Shift+单击扩展选区", async (page) =
   return "选区扩展到点击处";
 });
 
+// A 16 x 16 red PNG, the way `imgcat` sends it (iTerm2's OSC 1337 File=).
+const RED_PNG = "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR42mM4w8BAEmIY1TCqYfhqAABBZ8wBpACLEwAAAABJRU5ErkJggg==";
+
+check("图片", "inline-image", "imgcat（iTerm2 的 OSC 1337 内联图片）在终端里显示图片，后面的提示符接在图片下面（iTerm2、WezTerm）", async (page) => {
+  await openHost(page);
+  await runAndWait(page, `printf '\\e]1337;File=inline=1;width=8;height=2:%s\\a\\n' ${RED_PNG}`);
+  // The addon draws pictures on canvas layers of its own over the text.
+  const deadline = Date.now() + 5000;
+  let layers = 0;
+  while (Date.now() < deadline && layers === 0) {
+    layers = await page.locator(".xterm-image-layer").count();
+    if (layers === 0) await page.waitForTimeout(100);
+  }
+  if (layers === 0) throw new Error("没有图片层（.xterm-image-layer）");
+  await page.screenshot({ path: join(outDir, "inline-image.png") });
+  // The picture's rows are blank cells; the prompt came back below them.
+  const text = await screen(page);
+  if (!/keyuser@/.test(text.split("\n").filter((line) => line.trim()).at(-2) ?? text)) throw new Error("图片之后没有出现提示符");
+  return `图片层 ${layers} 个`;
+});
+
+check("复制模式", "copy-mode", "复制模式（iTerm2 Copy Mode、tmux copy-mode）：快捷键进入，k 上移，V 选整行，y 复制并退出；期间按键不进远端", async (page) => {
+  await openHost(page);
+  await runAndWait(page, "echo copy-line-al''pha");
+  await setClipboard(page, "");
+  const target = await rowOf(page, "copy-line-alpha");
+  const cursor = await term(page, (t) => t.buffer.active.cursorY);
+  await page.keyboard.press(isMacRun ? "Meta+Shift+C" : "Control+Shift+X");
+  await page.locator("[data-copy-mode-pill]").waitFor({ timeout: 3000 });
+  const pill = await page.locator("[data-copy-mode-pill]").innerText();
+  if (!/复制模式/.test(pill)) throw new Error(`提示条：${pill}`);
+  for (let i = 0; i < cursor - target.row; i++) await page.keyboard.press("k");
+  await page.keyboard.press("V");
+  await page.screenshot({ path: join(outDir, "copy-mode.png") });
+  const selected = await term(page, (t) => t.getSelection());
+  if (selected.trim() !== "copy-line-alpha") throw new Error(`选区：${JSON.stringify(selected)}`);
+  await page.keyboard.press("y");
+  await page.waitForTimeout(300);
+  const copied = await clipboard(page);
+  if (copied.trim() !== "copy-line-alpha") throw new Error(`剪贴板：${JSON.stringify(copied)}`);
+  if ((await page.locator("[data-copy-mode-pill]").count()) !== 0) throw new Error("y 之后没有退出复制模式");
+  // Nothing typed in copy mode reached the shell: the prompt line is empty.
+  const last = (await screen(page)).split("\n").filter((line) => line.trim()).at(-1);
+  if (!/\$\s*$/.test(last)) throw new Error(`复制模式里的按键进了远端：${last}`);
+  return "V 选中整行，y 复制到剪贴板并退出；k/V/y 没有出现在命令行";
+});
+
+check("选择", "smart-selection", "智能选择（iTerm2 Smart Selection）：四击选中光标下的路径、网址、IP 等整体；右键给出对应操作", async (page) => {
+  await openHost(page);
+  await runAndWait(page, "echo see /etc/host''name now");
+  const at = await rowOf(page, "/etc/hostname");
+  const point = await cellPoint(page, at.col + 6, at.row);
+  await page.mouse.click(point.x, point.y, { clickCount: 4 });
+  const selection = await term(page, (t) => t.getSelection());
+  if (selection !== "/etc/hostname") throw new Error(`四击选中：${JSON.stringify(selection)}`);
+  await page.mouse.click(point.x, point.y);
+  await page.mouse.click(point.x, point.y, { button: "right" });
+  const menu = page.getByRole("menu");
+  await menu.waitFor({ timeout: 3000 });
+  const items = (await menu.getByRole("menuitem").allInnerTexts()).map((text) => text.split("\n")[0]);
+  await page.screenshot({ path: join(outDir, "smart-selection-menu.png") });
+  if (!items.includes("复制路径") || !items.includes("在文件面板中打开")) throw new Error(`菜单项：${items.join("、")}`);
+  await menu.getByRole("menuitem", { name: "在文件面板中打开" }).click();
+  const pane = page.getByRole("complementary", { name: "文件" });
+  await filesList(pane, "/etc").waitFor({ timeout: 15000 });
+  if ((await fileRow(pane, "hostname").getAttribute("aria-selected")) !== "true") throw new Error("文件面板没有选中 hostname");
+  return `四击选中 /etc/hostname；右键菜单：${items.slice(0, 2).join("、")}；文件面板跳到 /etc`;
+});
+
 check("选择", "select-in-mouse-app", "程序开了鼠标（tmux/htop）时，Shift+拖动（macOS ⌥+拖动）仍可选文字", async (page) => {
   await openHost(page);
   await run(page, "clear; printf 'mouse-mode-text\\n\\e[?1000h\\e[?1006h'");

@@ -102,6 +102,7 @@ import {
   type SortKey,
 } from "@/lib/fileList";
 import { followTarget, onTerminalCwd, terminalCwd } from "@/lib/terminalCwd";
+import { takeOpenInFiles } from "@/lib/terminalActions";
 
 interface TransferItem {
   id: string;
@@ -535,6 +536,13 @@ export function FilesPane({
     },
     [],
   );
+
+  // "Open in file pane" from the terminal's smart-selection menu: the path
+  // (a file is shown in its folder, selected) once the pane is connected.
+  useEffect(() => {
+    if (!handle) return;
+    return takeOpenInFiles(hostId, (path) => void navigate(handle, resolvePath(path, cwdRef.current, handle.home), true));
+  }, [handle, hostId, navigate]);
 
   useEffect(() => onSettings((next) => setFollow(next.followTerminalFolder)), []);
   useEffect(() => onTerminalCwd(hostId, setTerminal), [hostId]);

@@ -26,6 +26,11 @@ const scenes = [
   { name: "monitor", query: "", open: ["prod-web-01"], type: ["ls"], wait: 13000 },
   { name: "processes", query: "", open: ["prod-web-01"], wait: 4000, clicks: [{ name: "全部进程" }], waitText: "node /srv/app/server.js", wide: true },
   { name: "search", query: "", search: "prod" },
+  // Inline images (imgcat's OSC 1337), copy mode (Ctrl+Shift+X; V selects the line) and the
+  // smart-selection menu on a path, at the narrowest window too.
+  { name: "inline-image", query: "", size: { width: 860, height: 520 }, open: ["prod-web-01"], type: ["imgcat logo.png"], wait: 800, imageLayer: true },
+  { name: "copy-mode", query: "", size: { width: 860, height: 520 }, open: ["prod-web-01"], type: ["cat notes.txt"], press: ["Control+Shift+X", "k", "k", "k", "k", "k", "V"], copyPill: true },
+  { name: "menu-smart", query: "", size: { width: 860, height: 520 }, open: ["prod-web-01"], type: ["cat notes.txt"], rightClickToken: "/etc/nginx/nginx.conf" },
   // The app's own right-click menus (never the web view's), at the narrowest window.
   { name: "menu-terminal", query: "", size: { width: 860, height: 520 }, open: ["prod-web-01"], type: ["ls"], rightClick: { css: ".xterm-screen", at: { x: 0.95, y: 0.7 } } },
   { name: "menu-tab", query: "", size: { width: 860, height: 520 }, open: ["prod-db", "staging-api"], rightClick: { role: "tab", name: "prod-db" } },
@@ -208,6 +213,8 @@ async function playScene(context, scene, { en = false } = {}) {
   const page = await context.newPage();
   if (scene.size) await page.setViewportSize(scene.size);
   const query = en && !scene.query.includes("lang=") ? [scene.query, "lang=en"].filter(Boolean).join("&") : scene.query;
+  // The terminal's buffer, for scenes that point at text (never set in the app).
+  if (scene.rightClickToken) await page.addInitScript(() => (window.__anixopsE2eTerminals = new Map()));
   await page.goto(`${baseUrl}/?${query}`);
   await page.waitForLoadState("networkidle");
   for (const host of scene.open ?? []) {
@@ -234,6 +241,12 @@ async function playScene(context, scene, { en = false } = {}) {
   for (const command of scene.type ?? []) {
     await page.keyboard.type(command);
     await page.keyboard.press("Enter");
+  }
+  // The terminal parses output a frame later; copy mode starts at the cursor once it is there.
+  if (scene.press) await page.waitForTimeout(400);
+  for (const chord of scene.press ?? []) {
+    await page.keyboard.press(chord);
+    await page.waitForTimeout(80);
   }
   if (scene.find) {
     await page.keyboard.press("Control+Shift+F");
@@ -272,7 +285,27 @@ async function playScene(context, scene, { en = false } = {}) {
   if (scene.waitText) await page.getByText(scene.query.includes("lang=en") || !en ? scene.waitText : (scene.waitTextEn ?? new RegExp(englishName(scene.waitText)))).first().waitFor();
   if (scene.click) await page.getByRole("button", { name: name(scene.click), exact: true }).first().click();
   if (scene.scrollEnd) await page.evaluate(() => document.querySelectorAll("aside .overflow-y-auto, [data-settings-page]").forEach((element) => (element.scrollTop = element.scrollHeight)));
-  if (scene.rightClick) {
+  if (scene.rightClickToken) {
+    await page.waitForTimeout(400);
+    // The terminal's own buffer says where the text is: cells are two columns for CJK.
+    const spot = await page.evaluate((needle) => {
+      const terminal = [...window.__anixopsE2eTerminals.values()].at(-1);
+      const buffer = terminal.buffer.active;
+      for (let y = buffer.viewportY; y < buffer.viewportY + terminal.rows; y++) {
+        const text = buffer.getLine(y)?.translateToString(true) ?? "";
+        const at = text.indexOf(needle);
+        if (at < 0) continue;
+        let cell = 0;
+        for (const char of text.slice(0, at + 4)) cell += char.codePointAt(0) > 0x2e80 ? 2 : 1;
+        const box = document.querySelector(".xterm-screen").getBoundingClientRect();
+        return { x: box.x + ((cell + 0.5) * box.width) / terminal.cols, y: box.y + ((y - buffer.viewportY + 0.5) * box.height) / terminal.rows };
+      }
+      return null;
+    }, scene.rightClickToken);
+    if (!spot) throw new Error(`"${scene.rightClickToken}" is not on screen`);
+    await page.mouse.click(spot.x, spot.y, { button: "right" });
+    await page.getByRole("menu").waitFor();
+  } else if (scene.rightClick) {
     const { css, role, name: target, at } = scene.rightClick;
     const element = css ? page.locator(css).last() : page.getByRole(role, target ? { name: new RegExp(target) } : undefined).first();
     // `at`: where in the target, as fractions of its box (near an edge, to see the menu stay on screen).
@@ -282,6 +315,8 @@ async function playScene(context, scene, { en = false } = {}) {
     await page.getByRole("menu").waitFor();
   } else await page.mouse.move(0, 0);
   await page.waitForTimeout(500);
+  if (scene.imageLayer && (await page.locator(".xterm-image-layer").count()) === 0) throw new Error("no picture was drawn");
+  if (scene.copyPill) await page.locator("[data-copy-mode-pill]").waitFor();
   return page;
 }
 
