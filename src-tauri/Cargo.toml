@@ -32,9 +32,10 @@ tokio.workspace = true
 # Windows Hello and Touch ID, OpenSSH, native dialogs. Android and iOS get none
 # of them (docs/mobile-prototype.md).
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+base64.workspace = true
 chrono.workspace = true
 dirs.workspace = true
-easyssh-ai = { path = "../crates/easyssh-ai" }
+easyssh-mcp = { path = "../crates/easyssh-mcp" }
 easyssh-services = { path = "../crates/easyssh-services" }
 easyssh-crypto = { path = "../crates/easyssh-crypto" }
 easyssh-sessionlog = { path = "../crates/easyssh-sessionlog" }

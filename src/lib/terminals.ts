@@ -4,6 +4,8 @@ export interface TerminalTarget {
   send(text: string, run: boolean): void;
   /** Raw input to the session, as if typed here (no echo, no focus change). */
   write(data: string): void;
+  /** The last `maxLines` lines of the screen and scrollback as plain text (for MCP clients). */
+  readText(maxLines: number): string;
   /** Pastes text without running it or taking focus. */
   paste(text: string): void;
   connected(): boolean;

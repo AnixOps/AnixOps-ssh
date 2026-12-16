@@ -4,8 +4,6 @@
 //! background process. See docs/mobile-prototype.md.
 
 #[cfg(desktop)]
-mod ai;
-#[cfg(desktop)]
 mod askpass;
 #[cfg(desktop)]
 mod backup;
@@ -21,6 +19,8 @@ mod hosts;
 mod import;
 #[cfg(desktop)]
 mod known_hosts;
+#[cfg(desktop)]
+mod mcp;
 #[cfg(desktop)]
 mod monitor;
 #[cfg(desktop)]
@@ -81,6 +81,8 @@ fn desktop_run() {
     telemetry::init();
     // Or, with `--easysshd`, the background session daemon; see daemon.rs.
     daemon::run_if_requested();
+    // Or, with `mcp`, the stdio proxy that AI clients start; see mcp/stdio.rs.
+    mcp::run_if_requested();
 
     tauri::Builder::default()
         // First, as the plugin requires: a second launch (an anixops-ssh://
@@ -105,7 +107,7 @@ fn desktop_run() {
         .manage(edit::Edits::default())
         .manage(askpass::Askpass::default())
         .manage(tunnels::Tunnels::default())
-        .manage(ai::Ai::default())
+        .manage(mcp::Mcp::default())
         .manage(easyssh_engine::terminal_files::TerminalFiles::default())
         .invoke_handler(tauri::generate_handler![
             hosts::load_hosts,
@@ -202,12 +204,15 @@ fn desktop_run() {
             vault::secrets_status,
             vault::secrets_set,
             daemon::hostkey_reply,
-            ai::ai_config_get,
-            ai::ai_config_save,
-            ai::ai_key_set,
-            ai::ai_prepare,
-            ai::ai_send,
-            ai::ai_cancel,
+            mcp::mcp_status,
+            mcp::mcp_set_enabled,
+            mcp::mcp_set_level,
+            mcp::mcp_token_reveal,
+            mcp::mcp_token_regenerate,
+            mcp::mcp_activity,
+            mcp::mcp_activity_clear,
+            mcp::mcp_approval_reply,
+            mcp::mcp_bridge_reply,
             session_logs::session_logs_settings_get,
             session_logs::session_logs_settings_save,
             session_logs::session_log_host_set,
@@ -232,6 +237,7 @@ fn desktop_run() {
             edit::clean_all(app.handle());
             telemetry::start_background();
             update::start_background(app.handle().clone());
+            mcp::start_background(app.handle());
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -241,6 +247,7 @@ fn desktop_run() {
             if let tauri::RunEvent::Exit = event {
                 app.state::<tunnels::Tunnels>().stop_all();
                 tunnels::stop_remote(app);
+                mcp::shutdown();
             }
         });
 }

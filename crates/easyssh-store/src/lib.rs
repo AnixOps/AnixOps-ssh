@@ -13,6 +13,7 @@ pub mod cipher;
 pub mod error;
 pub mod import;
 mod known_hosts;
+pub mod legacy;
 pub mod meta;
 mod migrations;
 pub mod secrets;

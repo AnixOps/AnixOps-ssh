@@ -209,7 +209,7 @@ pub async fn vault_unlock(
     if let Some(value) =
         via_daemon(&daemon, "vault.unlock", json!({"passphrase": &*passphrase})).await?
     {
-        // This process reads some secrets itself (the AI key, session logs),
+        // This process reads some secrets itself (the MCP token, session logs),
         // so its own vault opens too; the daemon's answer stands either way.
         let local = passphrase.clone();
         let _ = blocking(move || app_vault().unlock(&local)).await;

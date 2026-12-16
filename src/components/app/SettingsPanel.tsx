@@ -1,5 +1,5 @@
 import { getVersion } from "@tauri-apps/api/app";
-import { AiSettings } from "@/components/app/AiSettings";
+import { McpSettings } from "@/components/app/McpSettings";
 import { SessionLogs } from "@/components/app/SessionLogs";
 import { BackupSync } from "@/components/app/BackupSync";
 import { KnownHosts } from "@/components/app/KnownHosts";
@@ -19,6 +19,7 @@ import {
   LockKeyhole,
   Minus,
   Network,
+  Plug,
   Plus,
   RefreshCw,
   RotateCw,
@@ -26,7 +27,6 @@ import {
   Search,
   ShieldCheck,
   SlidersHorizontal,
-  Sparkles,
   SquareTerminal,
   Trash2,
   type LucideIcon,
@@ -72,7 +72,7 @@ const FONT_LIST_ID = "terminal-font-list";
 
 /** The settings pages (brand template "Settings": a left list, grouped rows).
  *  Everyday pages first, rarely used ones last (actions.md H5). */
-export type SettingsSection = "general" | "terminal" | "triggers" | "files" | "connections" | "security" | "ai" | "logs" | "sync" | "privacy";
+export type SettingsSection = "general" | "terminal" | "triggers" | "files" | "connections" | "security" | "mcp" | "logs" | "sync" | "privacy";
 
 export const SETTINGS_SECTIONS: { key: SettingsSection; label: string; icon: LucideIcon }[] = [
   { key: "general", label: t.settingsGeneral, icon: SlidersHorizontal },
@@ -81,7 +81,7 @@ export const SETTINGS_SECTIONS: { key: SettingsSection; label: string; icon: Luc
   { key: "files", label: t.files, icon: Folder },
   { key: "connections", label: t.settingsConnections, icon: Network },
   { key: "security", label: t.security, icon: LockKeyhole },
-  { key: "ai", label: t.aiTitle, icon: Sparkles },
+  { key: "mcp", label: t.mcpTitle, icon: Plug },
   { key: "logs", label: t.logsTitle, icon: ScrollText },
   { key: "sync", label: t.settingsSyncBackup, icon: RefreshCw },
   { key: "privacy", label: t.privacy, icon: ShieldCheck },
@@ -605,11 +605,11 @@ export function SettingsPage({
             </SettingsGroup>
           </>
         );
-      case "ai":
+      case "mcp":
         return (
           <>
-            <SettingsGroup title={t.aiTitle}>
-              <AiSettings />
+            <SettingsGroup title={t.mcpTitle}>
+              <McpSettings />
             </SettingsGroup>
           </>
         );

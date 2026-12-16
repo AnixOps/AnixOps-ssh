@@ -102,12 +102,13 @@ dependencies = [
 name = "anixops-ssh"
 version = "2.5.1"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "dirs 5.0.1",
- "easyssh-ai",
  "easyssh-core",
  "easyssh-crypto",
  "easyssh-engine",
+ "easyssh-mcp",
  "easyssh-mobile-keys",
  "easyssh-services",
  "easyssh-sessionlog",
@@ -1791,22 +1792,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
-name = "easyssh-ai"
-version = "2.5.1"
-dependencies = [
- "base64 0.22.1",
- "easyssh-crypto",
- "easyssh-store",
- "easyssh-vault",
- "regex",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "ureq",
- "zeroize",
-]
-
-[[package]]
 name = "easyssh-core"
 version = "2.5.1"
 dependencies = [
@@ -1905,6 +1890,21 @@ dependencies = [
  "tempfile",
  "uuid",
  "zip",
+]
+
+[[package]]
+name = "easyssh-mcp"
+version = "2.5.1"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "easyssh-mcp",
+ "rand 0.8.8",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

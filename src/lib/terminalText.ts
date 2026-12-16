@@ -1,4 +1,4 @@
-/** Reading text out of the terminal's buffer for the assistant. Written
+/** Reading text out of the terminal's buffer for an AI client over MCP. Written
  *  against a small interface so it can be tested without xterm. */
 
 export interface BufferLineLike {
@@ -40,15 +40,4 @@ export function lastLines(buffer: BufferLike, bottom: number, count: number): st
     }
   }
   return readLines(buffer, start, end);
-}
-
-/** The output of a command: the lines after its prompt up to the next prompt (or `bottom`). */
-export function commandOutput(
-  buffer: BufferLike,
-  promptLine: number,
-  nextPromptLine: number | null,
-  bottom: number,
-): string {
-  const end = nextPromptLine !== null ? nextPromptLine - 1 : bottom;
-  return readLines(buffer, promptLine + 1, end).replace(/\n+$/, "");
 }

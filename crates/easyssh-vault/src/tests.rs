@@ -465,13 +465,13 @@ fn derived_keys_need_the_vault_and_are_stable_per_salt() {
 #[test]
 fn single_values_are_sealed_to_their_slot() {
     let vault = vault();
-    let blob = vault.seal_value(b"ai/anthropic", b"sk-test-123").unwrap();
+    let blob = vault.seal_value(b"mcp/token", b"sk-test-123").unwrap();
     assert!(!blob.windows(5).any(|w| w == b"sk-te"));
     assert_eq!(
-        &vault.open_value(b"ai/anthropic", &blob).unwrap()[..],
+        &vault.open_value(b"mcp/token", &blob).unwrap()[..],
         b"sk-test-123"
     );
-    assert!(vault.open_value(b"ai/openai", &blob).is_err());
+    assert!(vault.open_value(b"mcp/other", &blob).is_err());
 }
 
 // ---- biometric and OS unlock methods (with fake gates) -------------------

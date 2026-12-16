@@ -573,6 +573,34 @@ pub struct Event {
     ///Per-connection, strictly increasing.
     pub seq: u64,
 }
+///Command `exec.run` payload: runs one command on a separate exec channel of the connection the host's terminal already has. Never connects. Used by the MCP server. Reply: ExecRunResult.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ExecRunParams {
+    ///The command line, run by the login shell.
+    pub command: ::std::string::String,
+    pub host_id: ::std::string::String,
+    ///Keep at most this many bytes of each of stdout and stderr (default 262144).
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub max_bytes: ::std::option::Option<i64>,
+    ///Give up after this many seconds (default 60, at most 300).
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub timeout_secs: ::std::option::Option<i64>,
+}
+///`ExecRunResult`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ExecRunResult {
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub exit_code: ::std::option::Option<i64>,
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub signal: ::std::option::Option<::std::string::String>,
+    pub stderr_b64: ::std::string::String,
+    pub stdout_b64: ::std::string::String,
+    pub timed_out: bool,
+    ///Output was dropped at max_bytes.
+    pub truncated: bool,
+}
 ///Rust: domain::ExperimentalFeatures. `remote_file_browser` has serde(default).
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -583,6 +611,31 @@ pub struct ExperimentalFeatures {
     #[serde(default)]
     pub remote_file_browser: bool,
     pub remote_text_editing: bool,
+}
+///Command `file.read` payload (russh engine): reads the start of one file over a short-lived SFTP channel. Reply: FileReadResult.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct FileReadParams {
+    pub host_id: ::std::string::String,
+    ///Read at most this many bytes.
+    pub max_bytes: i64,
+    pub path: ::std::string::String,
+}
+///`FileReadResult`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct FileReadResult {
+    pub data_b64: ::std::string::String,
+    ///The file's size on the server.
+    pub size: i64,
+}
+///Command `file.write` payload (russh engine): writes a whole file atomically (a temporary file next to it, then a rename); the original survives any failure. Reply: null.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct FileWriteParams {
+    pub data_b64: ::std::string::String,
+    pub host_id: ::std::string::String,
+    pub path: ::std::string::String,
 }
 ///Rust: domain::Group. `parent_id` has serde(default), so it is optional.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]

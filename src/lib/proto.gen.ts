@@ -2217,3 +2217,75 @@ export interface TransferVerifyParams {
   local_path: string;
   remote_path: string;
 }
+/**
+ * Command `exec.run` payload: runs one command on a separate exec channel of the connection the host's terminal already has. Never connects. Used by the MCP server. Reply: ExecRunResult.
+ *
+ * This interface was referenced by `EasySSHProtocol`'s JSON-Schema
+ * via the `definition` "ExecRunParams".
+ */
+export interface ExecRunParams {
+  host_id: string;
+  /**
+   * The command line, run by the login shell.
+   */
+  command: string;
+  /**
+   * Give up after this many seconds (default 60, at most 300).
+   */
+  timeout_secs?: number;
+  /**
+   * Keep at most this many bytes of each of stdout and stderr (default 262144).
+   */
+  max_bytes?: number;
+}
+/**
+ * This interface was referenced by `EasySSHProtocol`'s JSON-Schema
+ * via the `definition` "ExecRunResult".
+ */
+export interface ExecRunResult {
+  stdout_b64: string;
+  stderr_b64: string;
+  exit_code: number | null;
+  signal: string | null;
+  timed_out: boolean;
+  /**
+   * Output was dropped at max_bytes.
+   */
+  truncated: boolean;
+}
+/**
+ * Command `file.read` payload (russh engine): reads the start of one file over a short-lived SFTP channel. Reply: FileReadResult.
+ *
+ * This interface was referenced by `EasySSHProtocol`'s JSON-Schema
+ * via the `definition` "FileReadParams".
+ */
+export interface FileReadParams {
+  host_id: string;
+  path: string;
+  /**
+   * Read at most this many bytes.
+   */
+  max_bytes: number;
+}
+/**
+ * This interface was referenced by `EasySSHProtocol`'s JSON-Schema
+ * via the `definition` "FileReadResult".
+ */
+export interface FileReadResult {
+  /**
+   * The file's size on the server.
+   */
+  size: number;
+  data_b64: string;
+}
+/**
+ * Command `file.write` payload (russh engine): writes a whole file atomically (a temporary file next to it, then a rename); the original survives any failure. Reply: null.
+ *
+ * This interface was referenced by `EasySSHProtocol`'s JSON-Schema
+ * via the `definition` "FileWriteParams".
+ */
+export interface FileWriteParams {
+  host_id: string;
+  path: string;
+  data_b64: string;
+}

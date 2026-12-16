@@ -1504,6 +1504,30 @@ impl SftpEntry {
         self.sftp.rename(from, to).await
     }
 
+    /// Reads at most `limit` bytes of a file. Returns the file's size (from
+    /// the server) and the bytes read.
+    pub async fn read_limited(&self, path: &str, limit: usize) -> Result<(u64, Vec<u8>), SshError> {
+        let stat = self.sftp.stat(path).await?;
+        if stat.kind == EntryKind::Dir {
+            return Err(SshError::Sftp(format!("{path} is a directory")));
+        }
+        let mut file = self.sftp.open_read(path).await?;
+        let mut data = Vec::new();
+        (&mut file)
+            .take(limit as u64)
+            .read_to_end(&mut data)
+            .await
+            .map_err(|e| SshError::Sftp(format!("reading {path}: {e}")))?;
+        Ok((stat.size.max(data.len() as u64), data))
+    }
+
+    /// Replaces (or creates) a file in one step the original survives: see
+    /// `commit::write_atomic`.
+    pub async fn write_atomic(&self, path: &str, data: &[u8]) -> Result<(), SshError> {
+        let token = uuid::Uuid::new_v4().simple().to_string();
+        crate::commit::write_atomic(&self.sftp, path, data, &token).await
+    }
+
     /// Sets the permission bits of `path`, and of everything in it when
     /// `recursive` is set.
     pub async fn chmod(&self, path: &str, mode: u32, recursive: bool) -> Result<(), SshError> {

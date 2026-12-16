@@ -365,9 +365,10 @@ Where the implemented behaviour differs from or adds to the above:
   anyone can contribute to, starting with about 50 frequent commands, plus
   history and remote paths read through the session's SFTP channel. Themes
   are contributed the same way.
-- **AI** uses the user's own API key and provider. Terminal content leaves
-  the device only when the user asks a question, and the request is shown
-  before it is sent.
+- **AI** is the user's own AI client, connected over MCP (see `docs/mcp.md`).
+  The app calls no AI provider and keeps no API key: it hosts an MCP server
+  on 127.0.0.1 and the client (Claude Desktop, Claude Code, Cursor, VS Code)
+  connects to it. Act tools need the user's approval in the app.
 - **Session logs** are encrypted on disk. With a server they can be uploaded
   and shared through a vault (`easyssh-sessionlog::share` wraps a log key for
   that; no UI yet). Behaviour that differs from the plan:
@@ -381,10 +382,16 @@ Where the implemented behaviour differs from or adds to the above:
     (key `session_logs`), not in a hosts column, so no migration is needed.
   - A recorded session needs an unlocked vault. Sessions that run in the app
     process because the daemon is down are not recorded.
-- **Ask AI** requests are made from Rust with the key read from the vault
-  (`ai_key.<provider>` settings slot, sealed). The UI only learns whether a
-  key exists. `ai_prepare` scrubs and stores the prompt; `ai_send` sends
-  exactly that stored prompt. Sync must not carry `ai_key.*` slots.
+- **MCP** (`crates/easyssh-mcp`, `src-tauri/src/mcp/`): a Streamable HTTP
+  server on 127.0.0.1 with a bearer token (sealed in the settings table, slot
+  `mcp_token`; never synced), plus `anixops-ssh mcp`, a stdio proxy that reads
+  the port and token from `mcp-endpoint.json` (owner-only) in the config
+  folder. Terminal tabs live in the window, so tab questions go to it by
+  event and come back by command; exec, files and the monitor go through the
+  daemon (`exec.run`, `file.read`, `file.write`, `monitor.sample`). Every
+  returned string is scrubbed. The built-in "Ask AI" of earlier builds was
+  removed; its settings (`ai`, `ai_key.*`) are deleted once at start
+  (`easyssh_store::legacy::purge_legacy_ai`).
 - **Sessions survive restarts of the UI** because they live in the daemon.
 
 ## 10. Telemetry
@@ -416,7 +423,7 @@ end-to-end suite first.
 | 3. Store | 3 | Release 2.0. SQLite with v1 migration, known hosts store, importers (ssh_config, PuTTY, SecureCRT, MobaXterm, Xshell, FinalShell, Termius exports, Ansible inventories, CSV). |
 | 4. Vault | 6 | Device key and keychain, passwords and private keys in the vault, Windows Hello, Touch ID and serial ports (done), FIDO2 `sk-*` SSH keys on the built-in engine (done: Linux and macOS over USB HID, Windows through the WebAuthn API), FIDO2 vault unlock (done: hmac-secret wrapped device key, Linux and macOS over USB HID, Windows 11 through the WebAuthn API). |
 | 5. Sync | 8 | `easyssh-server`, sign-in without sending the passphrase, signed envelopes, field-level merge, history, team vaults and roles. |
-| 6. Terminal | 6 | Splits and broadcast, shell integration, completion specs, AI with the user's key, encrypted session logs and sharing. |
+| 6. Terminal | 6 | Splits and broadcast, shell integration, completion specs, MCP server for the user's own AI client, encrypted session logs and sharing. |
 | 7. Mobile | 10+ | Tauri mobile app with the embedded engine. A one-week viability prototype is done ([mobile-prototype.md](mobile-prototype.md)): the engine crates build for Android and iOS, `easyssh-engine` is the in-process engine, CI builds an Android debug APK and an iOS simulator app, and the recommendation is to commit to Tauri mobile, Android first, after one device test. The connection registry, SFTP, tunnels and the sync service have since moved into `easyssh-engine` (the daemon wraps them in its protocol, the phone calls them in-process), and the phone has files, local port forwards, jump hosts, groups, tags and sync sign-in. The Keystore and Keychain vault with biometric unlock, saved logins, background lock and the first-run flow is done. The rest of the phase (session policy under background limits, team vaults on the phone, release engineering) is not started; everything is compiled in CI, untested on a device. |
 
 ## 13. Open questions
