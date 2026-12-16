@@ -14,6 +14,23 @@ describe("the byte path", () => {
     }
   });
 
+  it("keeps a ZMODEM escape after an incomplete UTF-8 lead byte at a read boundary", () => {
+    // The end of a real sz CRC. Only non-ASCII bytes use private-use escapes.
+    const bytes = Uint8Array.of(0xf4, 0x18, 0xdf);
+    for (const reads of [[3], [1, 2], [2, 1], [1, 1, 1]]) {
+      const text = engineDecode(bytes, reads).join("");
+      expect(text).toBe("\u{1000f4}\x18\u{1000df}");
+      expect(textToBytes(text)).toEqual(bytes);
+    }
+  });
+
+  it("preserves a UTF-8 BOM in binary data and valid characters after an invalid lead", () => {
+    const bytes = Uint8Array.of(0xef, 0xbb, 0xbf, 0xf4, 0xc2, 0xa9);
+    const text = engineDecode(bytes, [1, 2, 2, 1]).join("");
+    expect(text).toBe("\ufeff\u{1000f4}©");
+    expect(textToBytes(text)).toEqual(bytes);
+  });
+
   it("sends bytes back as text the engine turns into the same bytes", () => {
     const bytes = Uint8Array.from([0x00, 0x18, 0x41, 0x80, 0xc3, 0xff, 0x7f]);
     const text = bytesToText(bytes);

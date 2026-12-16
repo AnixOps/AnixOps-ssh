@@ -82,8 +82,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Install fonts for CJK screenshots
-        run: sudo apt-get update && sudo apt-get install -y fonts-noto-cjk
+      - name: Install CJK fonts and real rz/sz transfer tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-cjk lrzsz
+          rz --version
+          sz --version
       - name: Install
         run: mkdir -p logs && npm ci 2>&1 | tee logs/npm-install.log
         shell: bash -o pipefail {0}

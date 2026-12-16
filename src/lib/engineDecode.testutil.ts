@@ -4,6 +4,7 @@
  *  reads is held back. `reads` are the sizes of the chunks the bytes arrive in. */
 export function engineDecode(bytes: Uint8Array, reads: number[]): string[] {
   const out: string[] = [];
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
   let pending: number[] = [];
   let at = 0;
   const need = (lead: number) => (lead >= 0xf0 && lead <= 0xf4 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc2 && lead < 0xe0 ? 2 : 1);
@@ -24,15 +25,12 @@ export function engineDecode(bytes: Uint8Array, reads: number[]): string[] {
         i += 1;
         continue;
       }
-      if (i + length > pending.length) {
-        if (last) {
-          for (; i < pending.length; i += 1) text += String.fromCodePoint(0x100000 + pending[i]);
-        }
-        break;
-      }
+      // On flush, decode a short tail as usual. An invalid lead byte may
+      // be followed by ASCII or a valid shorter character.
+      if (!last && i + length > pending.length) break;
       const slice = Uint8Array.from(pending.slice(i, i + length));
       try {
-        text += new TextDecoder("utf-8", { fatal: true }).decode(slice);
+        text += decoder.decode(slice);
         i += length;
       } catch {
         text += String.fromCodePoint(0x100000 + lead);
