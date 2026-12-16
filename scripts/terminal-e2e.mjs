@@ -1014,6 +1014,8 @@ check("命令标记", "toolbelt-dirs-and-type", "最近目录：cd 之后目录�
   await belt.getByRole("radio", { name: "最近目录" }).click();
   const entry = belt.locator("[data-dir-row]", { hasText: dir });
   await entry.waitFor({ timeout: 5000 });
+  // Clicking the tab switch left the keyboard on it; typing goes to the terminal once that has it again.
+  await page.locator(".xterm-screen").last().click();
   await runAndWait(page, "cd /");
   await entry.click();
   await waitScreen(page, new RegExp(`cd -- '${dir}'`), { timeout: 5000 });
