@@ -74,6 +74,8 @@ import {
   type PaneState,
 } from "@/lib/panes";
 import { loadSettings } from "@/lib/settings";
+import { setNotificationClickHandler } from "@/lib/alerts";
+import { loadTriggerConfig } from "@/lib/triggers/store";
 import { FirstRunPrompt } from "@/components/app/FirstRunPrompt";
 import { appShortcut, inTerminal, type AppShortcut } from "@/lib/shortcuts";
 import { focusTerminal, terminalFor } from "@/lib/terminals";
@@ -240,6 +242,7 @@ export function App() {
 
   useEffect(() => {
     loadSettings().catch((reason) => setLoadError(String(reason)));
+    void loadTriggerConfig();
     checkSsh();
   }, [checkSsh]);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -535,6 +538,19 @@ export function App() {
       current.map((tab) => (tab.key === key ? withStatus({ ...tab, panes: change(tab.panes) }) : tab)),
     );
   }, []);
+
+  // A clicked notification brings its terminal forward (where the platform reports clicks).
+  const tabsRef = useRef(tabs);
+  tabsRef.current = tabs;
+  useEffect(() => {
+    setNotificationClickHandler((paneId) => {
+      const tab = tabsRef.current.find((candidate) => leaves(candidate.panes.tree).includes(paneId));
+      if (!tab) return;
+      setActiveKey(tab.key);
+      updatePanes(tab.key, (state) => focusPane(state, paneId));
+    });
+    return () => setNotificationClickHandler(null);
+  }, [updatePanes]);
 
   const splitActive = useCallback(
     (axis: Axis) => {

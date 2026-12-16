@@ -813,6 +813,125 @@ check("复制粘贴", "osc52", "远端程序（tmux、vim、nvim）用 OSC 52 �
   return "剪贴板得到 from-osc52";
 });
 
+/** Notifications the app raised on this page (recorded by `__anixopsNotifications`, which only the test sets). */
+const notifications = (page) => page.evaluate(() => window.__anixopsNotifications ?? []);
+const waitNotification = async (page, pattern, { timeout = 8000 } = {}) => {
+  const deadline = Date.now() + timeout;
+  let seen = [];
+  while (Date.now() < deadline) {
+    seen = await notifications(page);
+    const found = seen.find((note) => pattern.test(`${note.title}\n${note.body}`));
+    if (found) return found;
+    await page.waitForTimeout(100);
+  }
+  throw new Error(`没有收到匹配 ${pattern} 的通知，收到：${JSON.stringify(seen)}`);
+};
+
+check("通知", "osc9-notification", "远端程序用 OSC 9 发通知（iTerm2、Windows Terminal），标题带主机名", async (page) => {
+  await page.evaluate(() => (window.__anixopsNotifications = []));
+  await openHost(page);
+  await runAndWait(page, "printf '\\e]9;%s\\a' hello-from-osc9");
+  const note = await waitNotification(page, /hello-from-osc9/);
+  if (!/prod-web-01/.test(note.title)) throw new Error(`标题没有带主机名：${note.title}`);
+  // Not a notification: ConEmu's progress report.
+  const before = (await notifications(page)).length;
+  await runAndWait(page, "printf '\\e]9;4;1;50\\a'");
+  await page.waitForTimeout(300);
+  if ((await notifications(page)).length !== before) throw new Error("OSC 9;4（进度）被当成了通知");
+  return `通知：${note.title} / ${note.body}`;
+});
+
+check("通知", "osc777-notification", "OSC 777 notify;标题;正文（VTE、urxvt、Ghostty）", async (page) => {
+  await page.evaluate(() => (window.__anixopsNotifications = []));
+  await openHost(page);
+  await runAndWait(page, "printf '\\e]777;notify;%s;%s\\a' Deploy 'all;hosts updated'");
+  const note = await waitNotification(page, /all;hosts updated/);
+  if (!/Deploy/.test(note.title)) throw new Error(`标题：${note.title}`);
+  return `通知：${note.title} / ${note.body}`;
+});
+
+check("通知", "osc-notification-rate-limit", "服务器刷屏发通知时有频率限制（每个标签页 10 秒内最多 3 条）", async (page) => {
+  await page.evaluate(() => (window.__anixopsNotifications = []));
+  await openHost(page);
+  await runAndWait(page, "for i in 1 2 3 4 5 6 7 8; do printf '\\e]9;spam-%s\\a' $i; done");
+  await page.waitForTimeout(500);
+  const spam = (await notifications(page)).filter((note) => /spam-/.test(note.body));
+  if (spam.length !== 3) throw new Error(`收到 ${spam.length} 条，应当是 3 条`);
+  return "8 条里只有前 3 条变成通知";
+});
+
+check("标签页", "status-osc6973", "程序用 OSC 6973;status=… 设置标签页状态点（iTerm2 3.7 的会话状态）；输入或回到标签页后清除", async (page) => {
+  await openHost(page);
+  const dot = (status) => page.locator(`[role=tab] [data-tab-status="${status}"]`);
+  await runAndWait(page, "printf '\\e]6973;status=waiting\\a'");
+  await dot("waiting").waitFor({ timeout: 3000 });
+  const label = await dot("waiting").getAttribute("aria-label");
+  if (!/等待输入/.test(label ?? "")) throw new Error(`状态点的名称：${label}`);
+  await page.screenshot({ path: join(outDir, "status-osc6973.png") });
+  await page.keyboard.type("x");
+  await dot("waiting").waitFor({ state: "detached", timeout: 3000 });
+  await page.keyboard.press("Backspace");
+  await runAndWait(page, "printf '\\e]6973;status=error\\a'");
+  await dot("error").waitFor({ timeout: 3000 });
+  await runAndWait(page, "printf '\\e]6973;status=clear\\a'");
+  await dot("error").waitFor({ state: "detached", timeout: 3000 });
+  // Junk is ignored.
+  await runAndWait(page, "printf '\\e]6973;status=bogus\\a'");
+  if ((await page.locator("[role=tab] [data-tab-status]").count()) !== 0) throw new Error("未知状态被接受了");
+  return "waiting → 键入后清除；error → clear 清除；未知值忽略";
+});
+
+check("触发器", "trigger-status-and-notify", "终端出现匹配的一行时执行规则：提示 [y/N] 设为“等待输入”，“build succeeded”发通知（iTerm2 Triggers）", async (page) => {
+  await page.evaluate(() => (window.__anixopsNotifications = []));
+  await openHost(page);
+  await runAndWait(page, "printf 'build %s\\n' succeeded");
+  const note = await waitNotification(page, /build succeeded/);
+  if (!/Build done/.test(note.title)) throw new Error(`标题没有带规则名：${note.title}`);
+  await run(page, "printf 'Remove it? [y/N] '");
+  await page.locator('[role=tab] [data-tab-status="waiting"]').waitFor({ timeout: 3000 });
+  await page.screenshot({ path: join(outDir, "trigger-status-and-notify.png") });
+  return `通知：${note.title}；提示行没有换行也能触发，标签页变为“等待输入”`;
+});
+
+check("触发器", "trigger-never-answers-password", "自动回复规则不会匹配密码提示：保存被拒绝，对话框里写明原因", async (page) => {
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await page.locator('[data-settings-nav="triggers"]').click();
+  await page.getByRole("button", { name: "添加规则", exact: true }).click();
+  await page.getByLabel("动作", { exact: true }).selectOption("sendText");
+  await page.getByPlaceholder("\\berror\\b").fill("[Pp]assword");
+  await page.getByLabel("要输入的文字", { exact: true }).fill("hunter2");
+  await page.getByRole("checkbox", { name: /我明白这会向服务器输入文字/ }).check();
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  const refusal = page.getByText(/会匹配密码、口令或验证码提示/);
+  await refusal.first().waitFor({ timeout: 3000 });
+  await page.screenshot({ path: join(outDir, "trigger-never-answers-password.png") });
+  // The dialog is still open: nothing was saved.
+  if (!(await page.getByRole("dialog").count())) throw new Error("对话框关闭了，规则可能已保存");
+  await page.keyboard.press("Escape");
+  return "规则被拒绝，对话框保持打开并说明原因";
+});
+
+check("通知", "alert-on-next-mark", "标签页菜单“命令结束时提醒我”：下一条命令结束时发通知（iTerm2 Alert on next mark，需要 Shell 集成）", async (page) => {
+  await page.evaluate(() => {
+    window.__anixopsNotifications = [];
+    window.__anixopsE2eIntegration = true;
+  });
+  await openHost(page);
+  await waitIntegrated(page);
+  await page.locator(".xterm-screen").last().click();
+  await page.getByRole("tab").first().click({ button: "right" });
+  await page.getByRole("menuitemradio", { name: "命令结束时提醒我" }).click();
+  await page.locator(".xterm-screen").last().click();
+  await runAndWait(page, "sleep 1; true");
+  const note = await waitNotification(page, /命令已结束/);
+  // Once: the next command raises nothing.
+  const count = (await notifications(page)).filter((item) => /命令已结束/.test(item.title)).length;
+  await runAndWait(page, "true");
+  await page.waitForTimeout(300);
+  if ((await notifications(page)).filter((item) => /命令已结束/.test(item.title)).length !== count) throw new Error("提醒没有在一次之后解除");
+  return `通知：${note.title} / ${note.body}`;
+});
+
 check("复制粘贴", "right-click-menu", "右键：应用自己的菜单（复制/粘贴/清屏…），不是浏览器默认菜单", async (page) => {
   await openHost(page);
   const box = await page.locator(".xterm-screen").last().boundingBox();

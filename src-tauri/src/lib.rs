@@ -40,6 +40,8 @@ mod telemetry;
 #[cfg(desktop)]
 mod terminal_transfer;
 #[cfg(desktop)]
+mod triggers;
+#[cfg(desktop)]
 mod tunnels;
 #[cfg(desktop)]
 mod update;
@@ -95,6 +97,7 @@ fn desktop_run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .manage(daemon::DaemonState::default())
         .manage(sessions::Sessions::default())
@@ -122,6 +125,8 @@ fn desktop_run() {
             snippets::snippets_list,
             snippets::snippet_save,
             snippets::snippet_delete,
+            triggers::triggers_get,
+            triggers::triggers_save,
             tunnels::tunnels_list,
             tunnels::tunnel_save,
             tunnels::tunnel_delete,

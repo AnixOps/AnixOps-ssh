@@ -4,8 +4,10 @@ import { SessionLogs } from "@/components/app/SessionLogs";
 import { BackupSync } from "@/components/app/BackupSync";
 import { KnownHosts } from "@/components/app/KnownHosts";
 import { SyncSettings } from "@/components/app/SyncSettings";
+import { TriggersSection } from "@/components/app/TriggersSettings";
 import { VaultSettings } from "@/components/app/VaultSettings";
 import {
+  BellRing,
   CircleAlert,
   CircleArrowUp,
   CircleCheck,
@@ -70,11 +72,12 @@ const FONT_LIST_ID = "terminal-font-list";
 
 /** The settings pages (brand template "Settings": a left list, grouped rows).
  *  Everyday pages first, rarely used ones last (actions.md H5). */
-export type SettingsSection = "general" | "terminal" | "files" | "connections" | "security" | "ai" | "logs" | "sync" | "privacy";
+export type SettingsSection = "general" | "terminal" | "triggers" | "files" | "connections" | "security" | "ai" | "logs" | "sync" | "privacy";
 
 export const SETTINGS_SECTIONS: { key: SettingsSection; label: string; icon: LucideIcon }[] = [
   { key: "general", label: t.settingsGeneral, icon: SlidersHorizontal },
   { key: "terminal", label: t.terminal, icon: SquareTerminal },
+  { key: "triggers", label: t.settingsTriggers, icon: BellRing },
   { key: "files", label: t.files, icon: Folder },
   { key: "connections", label: t.settingsConnections, icon: Network },
   { key: "security", label: t.security, icon: LockKeyhole },
@@ -610,6 +613,8 @@ export function SettingsPage({
             </SettingsGroup>
           </>
         );
+      case "triggers":
+        return <TriggersSection onError={setError} />;
       case "logs":
         return (
           <>
