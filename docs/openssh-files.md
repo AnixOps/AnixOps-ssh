@@ -31,9 +31,17 @@ work. Reconnect the terminal before resuming. No independent persistent master
 is created. When neither server hashing tool is available the result remains
 unverified.
 
-The shared engine owns the queue, progress, cleanup and verification. Only
-idle channels for the same route may be reused. A discard that fails keeps
-the remaining journal records so the operation can be tried again.
+The shared engine owns the queue, progress, cleanup and verification. Built-in
+channels can stay idle in their route's pool. A foreground OpenSSH master
+waits for every multiplexed client before it can exit, so OpenSSH releases
+the channel when its last operation finishes. The file pane and shell
+completion can keep their browser IDs without holding the terminal open.
+
+After a terminal exits, refreshing a listing can reconnect its browser to a
+single matching, already authenticated master with the same target and jump
+settings. The new binding takes effect after a successful listing. Writes
+cannot switch masters or replay themselves. A discard that fails keeps the
+remaining journal records so the operation can be tried again.
 
 ## Guarded editor saves
 
