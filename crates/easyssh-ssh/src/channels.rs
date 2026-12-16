@@ -150,9 +150,7 @@ impl Session {
                     ))
                 }
                 Some(ChannelMsg::Data { data }) => keep(&mut output.stdout, &data),
-                Some(ChannelMsg::ExtendedData { data, ext: 1 }) => {
-                    keep(&mut output.stderr, &data)
-                }
+                Some(ChannelMsg::ExtendedData { data, ext: 1 }) => keep(&mut output.stderr, &data),
                 Some(ChannelMsg::ExitStatus { exit_status }) => {
                     output.exit = ExitStatus::Code(exit_status)
                 }

@@ -22,18 +22,25 @@ async fn start() -> (http::Running, u16, Arc<Server<Mock>>) {
         Arc::new(ActivityLog::default()),
         "1.0.0",
     ));
-    let running = http::serve(server.clone(), 0, TOKEN.to_owned()).await.unwrap();
+    let running = http::serve(server.clone(), 0, TOKEN.to_owned())
+        .await
+        .unwrap();
     let port = running.addr.port();
     (running, port, server)
 }
 
 async fn request(port: u16, method: &str, headers: &[(&str, &str)], body: &str) -> Response {
-    let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .unwrap();
     let mut head = format!(
         "{method} /mcp HTTP/1.1\r\nConnection: close\r\nContent-Length: {}\r\n",
         body.len()
     );
-    if !headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("host")) {
+    if !headers
+        .iter()
+        .any(|(name, _)| name.eq_ignore_ascii_case("host"))
+    {
         head.push_str(&format!("Host: 127.0.0.1:{port}\r\n"));
     }
     for (name, value) in headers {
@@ -71,13 +78,28 @@ async fn the_token_is_required_and_exact() {
     let none = request(port, "POST", &[], &ping.to_string()).await;
     assert_eq!(none.status, 401);
     assert!(none.headers.contains("www-authenticate: bearer"));
-    let wrong = request(port, "POST", &[("Authorization", "Bearer nope")], &ping.to_string()).await;
+    let wrong = request(
+        port,
+        "POST",
+        &[("Authorization", "Bearer nope")],
+        &ping.to_string(),
+    )
+    .await;
     assert_eq!(wrong.status, 401);
-    let basic = request(port, "POST", &[("Authorization", &format!("Basic {TOKEN}"))], &ping.to_string()).await;
+    let basic = request(
+        port,
+        "POST",
+        &[("Authorization", &format!("Basic {TOKEN}"))],
+        &ping.to_string(),
+    )
+    .await;
     assert_eq!(basic.status, 401);
     let ok = post(port, &[], ping).await;
     assert_eq!(ok.status, 200);
-    assert_eq!(serde_json::from_str::<Value>(&ok.body).unwrap()["result"], json!({}));
+    assert_eq!(
+        serde_json::from_str::<Value>(&ok.body).unwrap()["result"],
+        json!({})
+    );
     running.stop().await;
 }
 
@@ -124,7 +146,10 @@ async fn initialize_list_and_call_work_over_http() {
 
     let list = post(
         port,
-        &[("Mcp-Session-Id", &session), ("MCP-Protocol-Version", "2025-11-25")],
+        &[
+            ("Mcp-Session-Id", &session),
+            ("MCP-Protocol-Version", "2025-11-25"),
+        ],
         json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
     )
     .await;
@@ -138,15 +163,35 @@ async fn initialize_list_and_call_work_over_http() {
     )
     .await;
     let call: Value = serde_json::from_str(&call.body).unwrap();
-    assert!(call["result"]["content"][0]["text"].as_str().unwrap().contains("hello"));
+    assert!(call["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("hello"));
     assert_eq!(server.activity().list()[0].client, "Claude Code");
 
-    let bad_version = post(port, &[("MCP-Protocol-Version", "1999-01-01")], json!({"jsonrpc": "2.0", "id": 4, "method": "ping"})).await;
+    let bad_version = post(
+        port,
+        &[("MCP-Protocol-Version", "1999-01-01")],
+        json!({"jsonrpc": "2.0", "id": 4, "method": "ping"}),
+    )
+    .await;
     assert_eq!(bad_version.status, 400);
 
-    let deleted = request(port, "DELETE", &[auth_pair(), ("Mcp-Session-Id", &session)], "").await;
+    let deleted = request(
+        port,
+        "DELETE",
+        &[auth_pair(), ("Mcp-Session-Id", &session)],
+        "",
+    )
+    .await;
     assert_eq!(deleted.status, 204);
-    let again = request(port, "DELETE", &[auth_pair(), ("Mcp-Session-Id", &session)], "").await;
+    let again = request(
+        port,
+        "DELETE",
+        &[auth_pair(), ("Mcp-Session-Id", &session)],
+        "",
+    )
+    .await;
     assert_eq!(again.status, 404);
     let get = request(port, "GET", &[auth_pair()], "").await;
     assert_eq!(get.status, 405);
@@ -155,7 +200,10 @@ async fn initialize_list_and_call_work_over_http() {
 
 fn auth_pair() -> (&'static str, &'static str) {
     // Leak-free enough for a test: a static string with the token.
-    ("Authorization", Box::leak(format!("Bearer {TOKEN}").into_boxed_str()))
+    (
+        "Authorization",
+        Box::leak(format!("Bearer {TOKEN}").into_boxed_str()),
+    )
 }
 
 #[tokio::test]
@@ -192,7 +240,9 @@ async fn bad_bodies_and_oversized_bodies_are_refused() {
 #[tokio::test]
 async fn too_many_requests_at_once_get_429() {
     let (running, port, server) = start().await;
-    server.backend().set_answer(easyssh_mcp::mock::Answer::Never);
+    server
+        .backend()
+        .set_answer(easyssh_mcp::mock::Answer::Never);
     server.policy().set_level(Level::Ask);
     // Each waits for an approval nobody gives; the ninth is turned away.
     let mut waiting = Vec::new();
@@ -213,7 +263,12 @@ async fn too_many_requests_at_once_get_429() {
         }
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
-    let extra = post(port, &[], json!({"jsonrpc": "2.0", "id": 99, "method": "ping"})).await;
+    let extra = post(
+        port,
+        &[],
+        json!({"jsonrpc": "2.0", "id": 99, "method": "ping"}),
+    )
+    .await;
     assert_eq!(extra.status, 429);
     for task in waiting {
         task.abort();
@@ -237,14 +292,20 @@ async fn the_stdio_proxy_relays_to_the_running_app() {
     let output = tokio::task::spawn_blocking(move || {
         let mut out = Vec::new();
         proxy::run(Cursor::new(input), &mut out, || {
-            Ok(Endpoint { port, token: TOKEN.to_owned() })
+            Ok(Endpoint {
+                port,
+                token: TOKEN.to_owned(),
+            })
         })
         .unwrap();
         String::from_utf8(out).unwrap()
     })
     .await
     .unwrap();
-    let lines: Vec<Value> = output.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    let lines: Vec<Value> = output
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
     assert_eq!(lines.len(), 2, "the notification has no answer: {output}");
     assert_eq!(lines[0]["id"], 1);
     assert_eq!(lines[1]["id"], 2);
@@ -257,7 +318,12 @@ async fn the_stdio_proxy_relays_to_the_running_app() {
         proxy::run(
             Cursor::new("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"ping\"}\n"),
             &mut out,
-            || Ok(Endpoint { port, token: "wrong".into() }),
+            || {
+                Ok(Endpoint {
+                    port,
+                    token: "wrong".into(),
+                })
+            },
         )
         .unwrap();
         String::from_utf8(out).unwrap()
@@ -272,5 +338,7 @@ async fn the_stdio_proxy_relays_to_the_running_app() {
 async fn a_stopped_server_frees_the_port() {
     let (running, port, _) = start().await;
     running.stop().await;
-    assert!(tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_err());
+    assert!(tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .is_err());
 }

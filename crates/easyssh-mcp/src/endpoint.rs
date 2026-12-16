@@ -19,7 +19,10 @@ pub fn write(path: &Path, endpoint: &Endpoint) -> std::io::Result<()> {
     rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut suffix);
     let temp = dir.join(format!(
         ".mcp-endpoint.{}.tmp",
-        suffix.iter().map(|b| format!("{b:02x}")).collect::<String>()
+        suffix
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
     ));
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
@@ -57,10 +60,16 @@ mod tests {
     fn round_trips_replaces_and_is_owner_only() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("mcp-endpoint.json");
-        let first = Endpoint { port: 4000, token: "a".repeat(64) };
+        let first = Endpoint {
+            port: 4000,
+            token: "a".repeat(64),
+        };
         write(&path, &first).unwrap();
         assert_eq!(read(&path).unwrap(), first);
-        let second = Endpoint { port: 4001, token: "b".repeat(64) };
+        let second = Endpoint {
+            port: 4001,
+            token: "b".repeat(64),
+        };
         write(&path, &second).unwrap();
         assert_eq!(read(&path).unwrap(), second);
         #[cfg(unix)]

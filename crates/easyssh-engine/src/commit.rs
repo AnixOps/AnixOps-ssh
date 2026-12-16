@@ -372,7 +372,10 @@ mod tests {
                     Err(error)
                 }
                 None => {
-                    self.files.lock().unwrap().insert(path.to_owned(), data.to_vec());
+                    self.files
+                        .lock()
+                        .unwrap()
+                        .insert(path.to_owned(), data.to_vec());
                     Ok(())
                 }
             }
@@ -395,7 +398,9 @@ mod tests {
         for posix in [true, false] {
             let fake = Fake::new(&[(TARGET, "old")]);
             let fake = if posix { fake.with_posix() } else { fake };
-            write_atomic(&fake, TARGET, b"new", "tok123456789abcdef").await.unwrap();
+            write_atomic(&fake, TARGET, b"new", "tok123456789abcdef")
+                .await
+                .unwrap();
             assert_eq!(fake.names(), [TARGET], "posix {posix}");
             assert_eq!(fake.text(TARGET).as_deref(), Some("new"));
         }
@@ -428,13 +433,21 @@ mod tests {
                 // or the old one at its backup; never a cut-off file.
                 assert!(
                     matches!(fake.text(TARGET).as_deref(), Some("old" | "newer"))
-                        || fake.names().iter().any(|n| fake.text(n).as_deref() == Some("old")),
+                        || fake
+                            .names()
+                            .iter()
+                            .any(|n| fake.text(n).as_deref() == Some("old")),
                     "posix {posix} {op}#{nth} applied {applied}: {:?}",
                     fake.names()
                 );
-                assert!(fake.text(MCP_TEMP).is_none(), "{op}: the temporary file is removed");
+                assert!(
+                    fake.text(MCP_TEMP).is_none(),
+                    "{op}: the temporary file is removed"
+                );
                 fake.heal();
-                write_atomic(&fake, TARGET, b"newer", "tok123456789abcdef").await.unwrap();
+                write_atomic(&fake, TARGET, b"newer", "tok123456789abcdef")
+                    .await
+                    .unwrap();
                 assert_eq!(fake.text(TARGET).as_deref(), Some("newer"));
             }
         }
@@ -444,7 +457,9 @@ mod tests {
     async fn a_failed_chmod_does_not_fail_the_write() {
         let fake = Fake::new(&[(TARGET, "old")]).with_posix();
         fake.fail("chmod", 1, denied, false);
-        write_atomic(&fake, TARGET, b"new", "tok123456789abcdef").await.unwrap();
+        write_atomic(&fake, TARGET, b"new", "tok123456789abcdef")
+            .await
+            .unwrap();
         assert_eq!(fake.text(TARGET).as_deref(), Some("new"));
     }
 

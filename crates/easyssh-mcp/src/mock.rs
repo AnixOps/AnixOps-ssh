@@ -40,7 +40,10 @@ pub fn host(id: &str, environment: Option<&str>) -> HostInfo {
 impl Default for Mock {
     fn default() -> Self {
         Mock {
-            hosts: vec![host("dev", Some("development")), host("prod", Some("production"))],
+            hosts: vec![
+                host("dev", Some("development")),
+                host("prod", Some("production")),
+            ],
             sessions: vec![
                 SessionInfo {
                     id: "s-dev".into(),
@@ -136,7 +139,10 @@ impl Backend for Mock {
         self.note(format!("read_file {host_id} {path} {limit}"));
         let data = self.file.lock().unwrap().clone();
         let size = self.file_size.lock().unwrap().unwrap_or(data.len() as u64);
-        Ok(FileRead { size, data: data[..data.len().min(limit)].to_vec() })
+        Ok(FileRead {
+            size,
+            data: data[..data.len().min(limit)].to_vec(),
+        })
     }
 
     async fn write_file(&self, host_id: &str, path: &str, data: &[u8]) -> ToolResult<()> {
@@ -146,7 +152,9 @@ impl Backend for Mock {
 
     async fn server_status(&self, host_id: &str) -> ToolResult<serde_json::Value> {
         self.note(format!("server_status {host_id}"));
-        Ok(serde_json::json!({"cpu_percent": 3.5, "memory_percent": 40.0, "token": "TOKEN=abcdefghijk12345"}))
+        Ok(
+            serde_json::json!({"cpu_percent": 3.5, "memory_percent": 40.0, "token": "TOKEN=abcdefghijk12345"}),
+        )
     }
 
     async fn request_approval(&self, request: ApprovalRequest) -> ApprovalDecision {
@@ -164,6 +172,9 @@ impl Backend for Mock {
     }
 
     fn driven(&self, session_id: &str, client: &str) {
-        self.driven.lock().unwrap().push((session_id.to_owned(), client.to_owned()));
+        self.driven
+            .lock()
+            .unwrap()
+            .push((session_id.to_owned(), client.to_owned()));
     }
 }

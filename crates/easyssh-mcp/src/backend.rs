@@ -2,7 +2,7 @@
 //! connection, a terminal or a file; it asks a [`Backend`], and tests answer
 //! with a mock.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::future::Future;
 
 /// A failure the AI client is told about. The text is scrubbed and shown to
@@ -42,7 +42,7 @@ impl HostInfo {
 }
 
 /// An open terminal tab.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionInfo {
     pub id: String,
     pub host_id: String,
@@ -142,7 +142,10 @@ pub trait Backend: Send + Sync + 'static {
         path: &str,
         data: &[u8],
     ) -> impl Future<Output = ToolResult<()>> + Send;
-    fn server_status(&self, host_id: &str) -> impl Future<Output = ToolResult<serde_json::Value>> + Send;
+    fn server_status(
+        &self,
+        host_id: &str,
+    ) -> impl Future<Output = ToolResult<serde_json::Value>> + Send;
     /// Shows the approval dialog and waits for the answer. The server stops
     /// waiting after its timeout; a late answer is dropped by the app.
     fn request_approval(

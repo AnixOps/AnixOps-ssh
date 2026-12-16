@@ -60,11 +60,19 @@ pub struct Reply {
 
 impl Reply {
     fn accepted() -> Reply {
-        Reply { status: 202, body: None, session_id: None }
+        Reply {
+            status: 202,
+            body: None,
+            session_id: None,
+        }
     }
 
     fn json(status: u16, body: Value) -> Reply {
-        Reply { status, body: Some(body), session_id: None }
+        Reply {
+            status,
+            body: Some(body),
+            session_id: None,
+        }
     }
 }
 
@@ -185,13 +193,21 @@ impl<B: Backend> Server<B> {
         if body.len() > MAX_BODY_BYTES {
             return Reply::json(
                 413,
-                error_body(&Value::Null, INVALID_REQUEST, "the request is too large", None),
+                error_body(
+                    &Value::Null,
+                    INVALID_REQUEST,
+                    "the request is too large",
+                    None,
+                ),
             );
         }
         let message: Value = match serde_json::from_slice(body) {
             Ok(value) => value,
             Err(_) => {
-                return Reply::json(400, error_body(&Value::Null, PARSE_ERROR, "invalid JSON", None))
+                return Reply::json(
+                    400,
+                    error_body(&Value::Null, PARSE_ERROR, "invalid JSON", None),
+                )
             }
         };
         let Value::Object(message) = message else {
@@ -221,7 +237,12 @@ impl<B: Backend> Server<B> {
         if message.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
             return Reply::json(
                 400,
-                error_body(&id.unwrap_or(Value::Null), INVALID_REQUEST, "jsonrpc must be \"2.0\"", None),
+                error_body(
+                    &id.unwrap_or(Value::Null),
+                    INVALID_REQUEST,
+                    "jsonrpc must be \"2.0\"",
+                    None,
+                ),
             );
         }
         let Some(id) = id else {
@@ -231,7 +252,12 @@ impl<B: Backend> Server<B> {
         if !(id.is_string() || id.is_number()) {
             return Reply::json(
                 400,
-                error_body(&Value::Null, INVALID_REQUEST, "id must be a string or a number", None),
+                error_body(
+                    &Value::Null,
+                    INVALID_REQUEST,
+                    "id must be a string or a number",
+                    None,
+                ),
             );
         }
         if let Some(version) = &ctx.header_version {
@@ -266,12 +292,16 @@ impl<B: Backend> Server<B> {
             "ping" => Reply::json(200, json!({"jsonrpc": "2.0", "id": id, "result": {}})),
             "server/discover" => Reply::json(
                 200,
-                self.result(&id, true, json!({
-                    "supportedVersions": supported_versions(),
-                    "capabilities": {"tools": {"listChanged": false}},
-                    "serverInfo": self.server_info(),
-                    "instructions": INSTRUCTIONS,
-                })),
+                self.result(
+                    &id,
+                    true,
+                    json!({
+                        "supportedVersions": supported_versions(),
+                        "capabilities": {"tools": {"listChanged": false}},
+                        "serverInfo": self.server_info(),
+                        "instructions": INSTRUCTIONS,
+                    }),
+                ),
             ),
             "tools/list" => {
                 let mut result = json!({"tools": tools::definitions()});
@@ -286,7 +316,12 @@ impl<B: Backend> Server<B> {
                 let Some(tool) = name.and_then(Tool::from_name) else {
                     return Reply::json(
                         200,
-                        error_body(&id, INVALID_PARAMS, "unknown tool", Some(json!({"name": name}))),
+                        error_body(
+                            &id,
+                            INVALID_PARAMS,
+                            "unknown tool",
+                            Some(json!({"name": name})),
+                        ),
                     );
                 };
                 let arguments = params.and_then(|p| p.get("arguments"));
@@ -295,7 +330,12 @@ impl<B: Backend> Server<B> {
             }
             _ => Reply::json(
                 200,
-                error_body(&id, METHOD_NOT_FOUND, "method not found", Some(json!({"method": method}))),
+                error_body(
+                    &id,
+                    METHOD_NOT_FOUND,
+                    "method not found",
+                    Some(json!({"method": method})),
+                ),
             ),
         }
     }
@@ -431,7 +471,10 @@ impl<B: Backend> Server<B> {
                     .await?
                     .into_iter()
                     .find(|h| h.id == session.host_id);
-                Ok(Target { host, session: Some(session) })
+                Ok(Target {
+                    host,
+                    session: Some(session),
+                })
             }
         }
     }
@@ -464,7 +507,10 @@ impl<B: Backend> Server<B> {
         let mut value = match call {
             Call::ListHosts => json!({"hosts": b.list_hosts().await?}),
             Call::ListSessions => json!({"sessions": b.list_sessions().await?}),
-            Call::ReadTerminal { session_id, max_lines } => {
+            Call::ReadTerminal {
+                session_id,
+                max_lines,
+            } => {
                 let text = b.read_terminal(&session_id, max_lines).await?;
                 let lines: Vec<&str> = text.lines().collect();
                 let skip = lines.len().saturating_sub(max_lines);
@@ -480,16 +526,24 @@ impl<B: Backend> Server<B> {
                 b.driven(&session_id, client);
                 json!({"session_id": session_id})
             }
-            Call::RunCommand { host_id, command, timeout_secs } => {
+            Call::RunCommand {
+                host_id,
+                command,
+                timeout_secs,
+            } => {
                 let limit = Duration::from_secs(timeout_secs + 15);
                 let run = b.run_command(&host_id, &command, timeout_secs);
                 let out = tokio::time::timeout(limit, run)
                     .await
                     .map_err(|_| ToolError::new("the command did not finish in time"))??;
-                let (stdout, stdout_truncated) =
-                    head_bytes(&String::from_utf8_lossy(&out.stdout), tools::MAX_OUTPUT_BYTES);
-                let (stderr, stderr_truncated) =
-                    head_bytes(&String::from_utf8_lossy(&out.stderr), tools::MAX_OUTPUT_BYTES);
+                let (stdout, stdout_truncated) = head_bytes(
+                    &String::from_utf8_lossy(&out.stdout),
+                    tools::MAX_OUTPUT_BYTES,
+                );
+                let (stderr, stderr_truncated) = head_bytes(
+                    &String::from_utf8_lossy(&out.stderr),
+                    tools::MAX_OUTPUT_BYTES,
+                );
                 json!({
                     "exit_code": out.exit_code,
                     "signal": out.signal,
@@ -500,7 +554,11 @@ impl<B: Backend> Server<B> {
                     "stderr_truncated": stderr_truncated,
                 })
             }
-            Call::SendInput { session_id, text, enter } => {
+            Call::SendInput {
+                session_id,
+                text,
+                enter,
+            } => {
                 let data = if enter { format!("{text}\r") } else { text };
                 b.send_input(&session_id, &data).await?;
                 b.driven(&session_id, client);
@@ -512,9 +570,17 @@ impl<B: Backend> Server<B> {
                 entries.truncate(MAX_LIST_ENTRIES);
                 json!({"path": path, "entries": entries, "truncated": truncated})
             }
-            Call::ReadFile { host_id, path, base64 } => {
-                let read = b.read_file(&host_id, &path, tools::MAX_FILE_BYTES + 1).await?;
-                if read.size > tools::MAX_FILE_BYTES as u64 || read.data.len() > tools::MAX_FILE_BYTES {
+            Call::ReadFile {
+                host_id,
+                path,
+                base64,
+            } => {
+                let read = b
+                    .read_file(&host_id, &path, tools::MAX_FILE_BYTES + 1)
+                    .await?;
+                if read.size > tools::MAX_FILE_BYTES as u64
+                    || read.data.len() > tools::MAX_FILE_BYTES
+                {
                     return Err(ToolError::new(format!(
                         "the file is {} bytes; the limit is 1 MiB",
                         read.size
@@ -548,7 +614,11 @@ impl<B: Backend> Server<B> {
                     json!({"path": path, "size": read.size, "encoding": "utf8", "content": text})
                 }
             }
-            Call::WriteFile { host_id, path, content } => {
+            Call::WriteFile {
+                host_id,
+                path,
+                content,
+            } => {
                 b.write_file(&host_id, &path, &content).await?;
                 json!({"path": path, "bytes_written": content.len()})
             }
@@ -663,7 +733,10 @@ mod tests {
     }
 
     async fn send(server: &Server<Mock>, message: Value) -> Value {
-        send_with(server, message, &Context::default()).await.body.unwrap()
+        send_with(server, message, &Context::default())
+            .await
+            .body
+            .unwrap()
     }
 
     async fn send_with(server: &Server<Mock>, message: Value, ctx: &Context) -> Reply {
@@ -681,7 +754,10 @@ mod tests {
 
     fn error_text(reply: &Value) -> String {
         assert_eq!(reply["result"]["isError"], true, "{reply}");
-        reply["result"]["content"][0]["text"].as_str().unwrap().to_owned()
+        reply["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .to_owned()
     }
 
     #[tokio::test]
@@ -706,16 +782,33 @@ mod tests {
         let initialized = send_with(
             &s,
             json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
-            &Context { session_id: Some(session.clone()), header_version: None },
+            &Context {
+                session_id: Some(session.clone()),
+                header_version: None,
+            },
         )
         .await;
         assert_eq!((initialized.status, initialized.body), (202, None));
 
-        let ctx = Context { session_id: Some(session.clone()), header_version: Some("2025-11-25".into()) };
-        let reply = send_with(&s, call("run_command", json!({"host_id": "dev", "command": "echo hello"})), &ctx).await;
+        let ctx = Context {
+            session_id: Some(session.clone()),
+            header_version: Some("2025-11-25".into()),
+        };
+        let reply = send_with(
+            &s,
+            call(
+                "run_command",
+                json!({"host_id": "dev", "command": "echo hello"}),
+            ),
+            &ctx,
+        )
+        .await;
         assert_eq!(payload(&reply.body.unwrap())["stdout"], "hello\n");
         assert_eq!(s.activity().list()[0].client, "Claude Desktop");
-        assert_eq!(s.backend().approvals.lock().unwrap()[0].client, "Claude Desktop");
+        assert_eq!(
+            s.backend().approvals.lock().unwrap()[0].client,
+            "Claude Desktop"
+        );
         assert!(s.end_session(&session));
         assert!(!s.end_session(&session));
     }
@@ -742,7 +835,11 @@ mod tests {
     #[tokio::test]
     async fn the_2026_version_is_stateless_and_discoverable() {
         let s = server(Level::Ask);
-        let discover = send(&s, json!({"jsonrpc": "2.0", "id": 1, "method": "server/discover"})).await;
+        let discover = send(
+            &s,
+            json!({"jsonrpc": "2.0", "id": 1, "method": "server/discover"}),
+        )
+        .await;
         let versions = discover["result"]["supportedVersions"].as_array().unwrap();
         assert!(versions.contains(&json!("2026-07-28")) && versions.contains(&json!("2025-11-25")));
         assert_eq!(discover["result"]["resultType"], "complete");
@@ -752,10 +849,17 @@ mod tests {
         assert_eq!(list["result"]["resultType"], "complete");
         assert_eq!(list["result"]["cacheScope"], "public");
         assert!(list["result"]["ttlMs"].as_u64().unwrap() > 0);
-        assert_eq!(list["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]["name"], "anixops-ssh");
+        assert_eq!(
+            list["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]["name"],
+            "anixops-ssh"
+        );
 
         // No session, no handshake: the client name comes from the request.
-        let reply = send(&s, stateless("tools/call", json!({"name": "list_hosts", "arguments": {}}))).await;
+        let reply = send(
+            &s,
+            stateless("tools/call", json!({"name": "list_hosts", "arguments": {}})),
+        )
+        .await;
         assert_eq!(reply["result"]["resultType"], "complete");
         assert_eq!(s.activity().list()[0].client, "Cursor");
     }
@@ -771,15 +875,27 @@ mod tests {
         assert_eq!(body["error"]["code"], -32022);
         assert!(body["error"]["data"]["supported"].as_array().unwrap().len() >= 4);
 
-        let ctx = Context { session_id: None, header_version: Some("1999-01-01".into()) };
-        let reply = send_with(&s, json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}), &ctx).await;
+        let ctx = Context {
+            session_id: None,
+            header_version: Some("1999-01-01".into()),
+        };
+        let reply = send_with(
+            &s,
+            json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+            &ctx,
+        )
+        .await;
         assert_eq!(reply.status, 400);
     }
 
     #[tokio::test]
     async fn tools_list_has_every_tool_in_order() {
         let s = server(Level::Ask);
-        let list = send(&s, json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).await;
+        let list = send(
+            &s,
+            json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+        )
+        .await;
         let names: Vec<&str> = list["result"]["tools"]
             .as_array()
             .unwrap()
@@ -789,8 +905,15 @@ mod tests {
         assert_eq!(names.len(), 10);
         assert_eq!(names[0], "list_hosts");
         assert_eq!(names[9], "server_status");
-        assert!(list["result"].get("ttlMs").is_none(), "only the stateless version has it");
-        let again = send(&s, json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).await;
+        assert!(
+            list["result"].get("ttlMs").is_none(),
+            "only the stateless version has it"
+        );
+        let again = send(
+            &s,
+            json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+        )
+        .await;
         assert_eq!(list["result"]["tools"], again["result"]["tools"]);
     }
 
@@ -799,21 +922,34 @@ mod tests {
         let s = server(Level::Ask);
         let ctx = Context::default();
         let reply = s.handle(b"{not json", &ctx).await;
-        assert_eq!((reply.status, reply.body.unwrap()["error"]["code"].clone()), (400, json!(-32700)));
+        assert_eq!(
+            (reply.status, reply.body.unwrap()["error"]["code"].clone()),
+            (400, json!(-32700))
+        );
         let reply = s.handle(b"[1,2]", &ctx).await;
         assert_eq!(reply.body.unwrap()["error"]["code"], -32600);
         let reply = s.handle(b"42", &ctx).await;
         assert_eq!(reply.status, 400);
-        let reply = s.handle(br#"{"jsonrpc":"1.0","id":1,"method":"ping"}"#, &ctx).await;
+        let reply = s
+            .handle(br#"{"jsonrpc":"1.0","id":1,"method":"ping"}"#, &ctx)
+            .await;
         assert_eq!(reply.body.unwrap()["error"]["code"], -32600);
-        let reply = s.handle(br#"{"jsonrpc":"2.0","id":{"a":1},"method":"ping"}"#, &ctx).await;
+        let reply = s
+            .handle(br#"{"jsonrpc":"2.0","id":{"a":1},"method":"ping"}"#, &ctx)
+            .await;
         assert_eq!(reply.status, 400);
         let reply = s.handle(br#"{"jsonrpc":"2.0","id":1}"#, &ctx).await;
         assert_eq!(reply.status, 400);
         // A response from the client is accepted and ignored.
-        let reply = s.handle(br#"{"jsonrpc":"2.0","id":1,"result":{}}"#, &ctx).await;
+        let reply = s
+            .handle(br#"{"jsonrpc":"2.0","id":1,"result":{}}"#, &ctx)
+            .await;
         assert_eq!(reply.status, 202);
-        let body = send(&s, json!({"jsonrpc": "2.0", "id": 9, "method": "resources/list"})).await;
+        let body = send(
+            &s,
+            json!({"jsonrpc": "2.0", "id": 9, "method": "resources/list"}),
+        )
+        .await;
         assert_eq!(body["error"]["code"], -32601);
         assert_eq!(body["id"], 9);
         let body = send(&s, call("rm_rf", json!({}))).await;
@@ -831,15 +967,33 @@ mod tests {
         assert_eq!(hosts["hosts"].as_array().unwrap().len(), 2);
         assert_eq!(hosts["hosts"][0]["environment"], "development");
         let text = hosts["hosts"][0].to_string();
-        assert!(!text.contains("password") && !text.contains("key"), "{text}");
+        assert!(
+            !text.contains("password") && !text.contains("key"),
+            "{text}"
+        );
         let sessions = payload(&send(&s, call("list_sessions", json!({}))).await);
         assert_eq!(sessions["sessions"][0]["id"], "s-dev");
-        let term = payload(&send(&s, call("read_terminal", json!({"session_id": "s-dev", "max_lines": 1}))).await);
+        let term = payload(
+            &send(
+                &s,
+                call(
+                    "read_terminal",
+                    json!({"session_id": "s-dev", "max_lines": 1}),
+                ),
+            )
+            .await,
+        );
         assert_eq!(term["text"], "file", "only the last line");
         assert_eq!(term["truncated"], true);
         let files = payload(&send(&s, call("list_files", json!({"host_id": "dev"}))).await);
         assert_eq!(files["entries"][0]["name"], "a.txt");
-        let file = payload(&send(&s, call("read_file", json!({"host_id": "dev", "path": "/x"}))).await);
+        let file = payload(
+            &send(
+                &s,
+                call("read_file", json!({"host_id": "dev", "path": "/x"})),
+            )
+            .await,
+        );
         assert_eq!(file["content"], "line\n");
         let status = payload(&send(&s, call("server_status", json!({"host_id": "dev"}))).await);
         assert_eq!(status["cpu_percent"], 3.5);
@@ -864,11 +1018,23 @@ mod tests {
         for (level, host, answer, allowed, asked) in cases {
             let s = server(level);
             s.backend().set_answer(answer);
-            let reply = send(&s, call("run_command", json!({"host_id": host, "command": "uptime"}))).await;
-            let ran = s.backend().calls().iter().any(|c| c.starts_with("run_command"));
+            let reply = send(
+                &s,
+                call("run_command", json!({"host_id": host, "command": "uptime"})),
+            )
+            .await;
+            let ran = s
+                .backend()
+                .calls()
+                .iter()
+                .any(|c| c.starts_with("run_command"));
             assert_eq!(ran, allowed, "{level:?} {host} {}", reply);
             assert_eq!(reply["result"]["isError"], !allowed);
-            assert_eq!(s.backend().approvals.lock().unwrap().len(), asked, "{level:?} {host}");
+            assert_eq!(
+                s.backend().approvals.lock().unwrap().len(),
+                asked,
+                "{level:?} {host}"
+            );
             let entry = &s.activity().list()[0];
             assert_eq!(entry.verdict == Verdict::Allowed, allowed);
         }
@@ -877,13 +1043,24 @@ mod tests {
     #[tokio::test]
     async fn denial_reasons_are_told_and_logged() {
         let s = server(Level::ReadOnly);
-        let reply = send(&s, call("write_file", json!({"host_id": "dev", "path": "/x", "content": "a"}))).await;
+        let reply = send(
+            &s,
+            call(
+                "write_file",
+                json!({"host_id": "dev", "path": "/x", "content": "a"}),
+            ),
+        )
+        .await;
         assert!(error_text(&reply).contains("read-only"));
         assert_eq!(s.activity().list()[0].result, "read_only");
 
         let s = server(Level::Ask);
         s.backend().set_answer(Answer::Never);
-        let reply = send(&s, call("send_input", json!({"session_id": "s-dev", "text": "x"}))).await;
+        let reply = send(
+            &s,
+            call("send_input", json!({"session_id": "s-dev", "text": "x"})),
+        )
+        .await;
         assert!(error_text(&reply).contains("did not answer"));
         assert_eq!(s.activity().list()[0].result, "timeout");
 
@@ -898,28 +1075,65 @@ mod tests {
     async fn allow_until_restart_sticks_but_not_for_production() {
         let s = server(Level::Ask);
         s.backend().set_answer(Answer::Run);
-        send(&s, call("run_command", json!({"host_id": "dev", "command": "a"}))).await;
+        send(
+            &s,
+            call("run_command", json!({"host_id": "dev", "command": "a"})),
+        )
+        .await;
         assert_eq!(s.policy().level(), Level::AllowRun);
         s.backend().set_answer(Answer::Deny);
-        let reply = send(&s, call("run_command", json!({"host_id": "dev", "command": "b"}))).await;
+        let reply = send(
+            &s,
+            call("run_command", json!({"host_id": "dev", "command": "b"})),
+        )
+        .await;
         assert_eq!(reply["result"]["isError"], false, "no second question");
         // Production still asks (and is denied here).
-        let reply = send(&s, call("run_command", json!({"host_id": "prod", "command": "c"}))).await;
+        let reply = send(
+            &s,
+            call("run_command", json!({"host_id": "prod", "command": "c"})),
+        )
+        .await;
         assert_eq!(reply["result"]["isError"], true);
 
         // "Allow until restart" answered for a production host is only once.
         let s = server(Level::Ask);
         s.backend().set_answer(Answer::Run);
-        send(&s, call("run_command", json!({"host_id": "prod", "command": "a"}))).await;
+        send(
+            &s,
+            call("run_command", json!({"host_id": "prod", "command": "a"})),
+        )
+        .await;
         assert_eq!(s.policy().level(), Level::Ask);
     }
 
     #[tokio::test]
     async fn the_approval_shows_the_exact_command_text_and_path() {
         let s = server(Level::Ask);
-        send(&s, call("run_command", json!({"host_id": "prod", "command": "rm -rf /tmp/x"}))).await;
-        send(&s, call("send_input", json!({"session_id": "s-prod", "text": "yes", "enter": true}))).await;
-        send(&s, call("write_file", json!({"host_id": "dev", "path": "/etc/motd", "content": "hi"}))).await;
+        send(
+            &s,
+            call(
+                "run_command",
+                json!({"host_id": "prod", "command": "rm -rf /tmp/x"}),
+            ),
+        )
+        .await;
+        send(
+            &s,
+            call(
+                "send_input",
+                json!({"session_id": "s-prod", "text": "yes", "enter": true}),
+            ),
+        )
+        .await;
+        send(
+            &s,
+            call(
+                "write_file",
+                json!({"host_id": "dev", "path": "/etc/motd", "content": "hi"}),
+            ),
+        )
+        .await;
         let asked = s.backend().approvals.lock().unwrap().clone();
         assert_eq!(asked[0].detail, "rm -rf /tmp/x");
         assert!(asked[0].production && asked[0].host == "host prod");
@@ -932,8 +1146,20 @@ mod tests {
     #[tokio::test]
     async fn enter_is_added_only_when_asked_and_the_tab_is_marked() {
         let s = server(Level::AllowRun);
-        send_with(&s, call("send_input", json!({"session_id": "s-dev", "text": "ls"})), &Context::default()).await;
-        send(&s, call("send_input", json!({"session_id": "s-dev", "text": "ls", "enter": true}))).await;
+        send_with(
+            &s,
+            call("send_input", json!({"session_id": "s-dev", "text": "ls"})),
+            &Context::default(),
+        )
+        .await;
+        send(
+            &s,
+            call(
+                "send_input",
+                json!({"session_id": "s-dev", "text": "ls", "enter": true}),
+            ),
+        )
+        .await;
         let calls = s.backend().calls();
         assert_eq!(calls[0], "send_input s-dev \"ls\"");
         assert_eq!(calls[1], "send_input s-dev \"ls\\r\"");
@@ -951,7 +1177,11 @@ mod tests {
             exit_code: Some(1),
             ..ExecResult::default()
         };
-        let reply = send(&s, call("run_command", json!({"host_id": "dev", "command": "env"}))).await;
+        let reply = send(
+            &s,
+            call("run_command", json!({"host_id": "dev", "command": "env"})),
+        )
+        .await;
         let text = reply["result"]["content"][0]["text"].as_str().unwrap();
         for secret in ["hunter2", "AAAA", "ghp_0123"] {
             assert!(!text.contains(secret), "{secret} in {text}");
@@ -965,10 +1195,21 @@ mod tests {
         let reply = send(&s, call("server_status", json!({"host_id": "dev"}))).await;
         assert!(!reply.to_string().contains("abcdefghijk12345"));
         *s.backend().file.lock().unwrap() = b"password=topsecret1".to_vec();
-        let reply = send(&s, call("read_file", json!({"host_id": "dev", "path": "/x"}))).await;
+        let reply = send(
+            &s,
+            call("read_file", json!({"host_id": "dev", "path": "/x"})),
+        )
+        .await;
         assert!(!reply.to_string().contains("topsecret1"));
         // The same file as base64 would hide the secret from the scrubber, so it is refused.
-        let reply = send(&s, call("read_file", json!({"host_id": "dev", "path": "/x", "encoding": "base64"}))).await;
+        let reply = send(
+            &s,
+            call(
+                "read_file",
+                json!({"host_id": "dev", "path": "/x", "encoding": "base64"}),
+            ),
+        )
+        .await;
         assert!(error_text(&reply).contains("secrets"));
     }
 
@@ -982,36 +1223,80 @@ mod tests {
             exit_code: Some(0),
             ..ExecResult::default()
         };
-        let reply = payload(&send(&s, call("run_command", json!({"host_id": "dev", "command": "x"}))).await);
+        let reply = payload(
+            &send(
+                &s,
+                call("run_command", json!({"host_id": "dev", "command": "x"})),
+            )
+            .await,
+        );
         assert_eq!(reply["stdout_truncated"], true);
         assert_eq!(reply["stderr_truncated"], false);
-        assert_eq!(reply["stdout"].as_str().unwrap().len(), tools::MAX_OUTPUT_BYTES);
+        assert_eq!(
+            reply["stdout"].as_str().unwrap().len(),
+            tools::MAX_OUTPUT_BYTES
+        );
 
-        *s.backend().terminal.lock().unwrap() = format!("{}\nlast", "x".repeat(tools::MAX_OUTPUT_BYTES * 2));
-        let term = payload(&send(&s, call("read_terminal", json!({"session_id": "s-dev", "max_lines": 2000}))).await);
+        *s.backend().terminal.lock().unwrap() =
+            format!("{}\nlast", "x".repeat(tools::MAX_OUTPUT_BYTES * 2));
+        let term = payload(
+            &send(
+                &s,
+                call(
+                    "read_terminal",
+                    json!({"session_id": "s-dev", "max_lines": 2000}),
+                ),
+            )
+            .await,
+        );
         assert_eq!(term["truncated"], true);
         assert!(term["text"].as_str().unwrap().ends_with("last"));
 
         *s.backend().file.lock().unwrap() = vec![b'a'; tools::MAX_FILE_BYTES + 5];
-        let reply = send(&s, call("read_file", json!({"host_id": "dev", "path": "/big"}))).await;
+        let reply = send(
+            &s,
+            call("read_file", json!({"host_id": "dev", "path": "/big"})),
+        )
+        .await;
         assert!(error_text(&reply).contains("1 MiB"));
         *s.backend().file.lock().unwrap() = vec![b'a'; 10];
         *s.backend().file_size.lock().unwrap() = Some(5_000_000);
-        let reply = send(&s, call("read_file", json!({"host_id": "dev", "path": "/big"}))).await;
+        let reply = send(
+            &s,
+            call("read_file", json!({"host_id": "dev", "path": "/big"})),
+        )
+        .await;
         assert!(error_text(&reply).contains("1 MiB"));
         *s.backend().file_size.lock().unwrap() = None;
         let reply = send(&s, call("write_file", json!({"host_id": "dev", "path": "/x", "content": "x".repeat(tools::MAX_FILE_BYTES + 1)}))).await;
         assert!(error_text(&reply).contains("1 MiB"));
-        assert!(!s.backend().calls().iter().any(|c| c.starts_with("write_file")));
+        assert!(!s
+            .backend()
+            .calls()
+            .iter()
+            .any(|c| c.starts_with("write_file")));
     }
 
     #[tokio::test]
     async fn binary_files_need_base64() {
         let s = server(Level::AllowRun);
         *s.backend().file.lock().unwrap() = vec![0, 159, 146, 150];
-        let reply = send(&s, call("read_file", json!({"host_id": "dev", "path": "/bin"}))).await;
+        let reply = send(
+            &s,
+            call("read_file", json!({"host_id": "dev", "path": "/bin"})),
+        )
+        .await;
         assert!(error_text(&reply).contains("binary"));
-        let reply = payload(&send(&s, call("read_file", json!({"host_id": "dev", "path": "/bin", "encoding": "base64"}))).await);
+        let reply = payload(
+            &send(
+                &s,
+                call(
+                    "read_file",
+                    json!({"host_id": "dev", "path": "/bin", "encoding": "base64"}),
+                ),
+            )
+            .await,
+        );
         assert_eq!(reply["content"], "AJ+Slg==");
         let reply = payload(&send(&s, call("write_file", json!({"host_id": "dev", "path": "/o", "content": "AJ+Slg==", "encoding": "base64"}))).await);
         assert_eq!(reply["bytes_written"], 4);
@@ -1022,7 +1307,11 @@ mod tests {
         let s = server(Level::AllowRun);
         let reply = send(&s, call("run_command", json!({"host_id": "dev"}))).await;
         assert!(error_text(&reply).contains("command"));
-        let reply = send(&s, call("run_command", json!({"host_id": "nope", "command": "x"}))).await;
+        let reply = send(
+            &s,
+            call("run_command", json!({"host_id": "nope", "command": "x"})),
+        )
+        .await;
         assert!(error_text(&reply).contains("unknown host_id"));
         let reply = send(&s, call("read_terminal", json!({"session_id": "nope"}))).await;
         assert!(error_text(&reply).contains("unknown session_id"));

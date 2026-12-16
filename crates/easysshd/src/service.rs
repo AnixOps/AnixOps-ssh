@@ -1185,9 +1185,11 @@ impl Daemon {
                 let p: proto::ExecRunParams = parse(payload)?;
                 let me = self.upgrade()?;
                 self.background(outbox, req_id, async move {
-                    let timeout = Duration::from_secs(p.timeout_secs.unwrap_or(60).clamp(1, 300) as u64);
+                    let timeout =
+                        Duration::from_secs(p.timeout_secs.unwrap_or(60).clamp(1, 300) as u64);
                     let cap = p.max_bytes.unwrap_or(256 * 1024).clamp(1, 4 * 1024 * 1024) as usize;
-                    let b64 = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
+                    let b64 =
+                        |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
                     let (connection, resolution) = me.resolution(&p.host_id).await?;
                     let Some(plan) = resolution.plan else {
                         // OpenSSH: over the control socket of a running

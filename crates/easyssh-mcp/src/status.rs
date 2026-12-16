@@ -7,7 +7,7 @@ fn sections(raw: &str) -> Map<String, Value> {
     let mut out = Map::new();
     let mut name = String::new();
     let mut text = String::new();
-    let mut flush = |name: &str, text: &mut String, out: &mut Map<String, Value>| {
+    let flush = |name: &str, text: &mut String, out: &mut Map<String, Value>| {
         if !name.is_empty() {
             out.insert(name.to_owned(), Value::String(std::mem::take(text)));
         }
@@ -29,7 +29,11 @@ fn sections(raw: &str) -> Map<String, Value> {
 }
 
 fn field<'a>(sections: &'a Map<String, Value>, key: &str) -> &'a str {
-    sections.get(key).and_then(Value::as_str).unwrap_or("").trim()
+    sections
+        .get(key)
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
 }
 
 fn meminfo_kib(text: &str, key: &str) -> Option<u64> {
@@ -58,8 +62,9 @@ pub fn summarize(raw: &str, latency_ms: Option<f64>) -> Value {
         .map(|n| n as u64);
     let meminfo = field(&s, "meminfo");
     let mem_total = meminfo_kib(meminfo, "MemTotal");
-    let mem_available = meminfo_kib(meminfo, "MemAvailable")
-        .or_else(|| Some(meminfo_kib(meminfo, "MemFree")? + meminfo_kib(meminfo, "Cached").unwrap_or(0)));
+    let mem_available = meminfo_kib(meminfo, "MemAvailable").or_else(|| {
+        Some(meminfo_kib(meminfo, "MemFree")? + meminfo_kib(meminfo, "Cached").unwrap_or(0))
+    });
     let swap_total = meminfo_kib(meminfo, "SwapTotal");
     let swap_free = meminfo_kib(meminfo, "SwapFree");
     let memory = mem_total.map(|total| {
@@ -129,7 +134,11 @@ mod tests {
         assert_eq!(v["load_average"], json!([0.5, 0.4, 0.3]));
         assert_eq!(v["memory"]["used_percent"], 50.0);
         assert!(v["swap"].is_null());
-        assert_eq!(v["disks"].as_array().unwrap().len(), 2, "tmpfs is not a device");
+        assert_eq!(
+            v["disks"].as_array().unwrap().len(),
+            2,
+            "tmpfs is not a device"
+        );
         assert_eq!(v["disks"][1]["mount"], "/mnt/my data");
         assert_eq!(v["latency_ms"], 12.5);
     }

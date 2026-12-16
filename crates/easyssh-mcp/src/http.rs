@@ -64,9 +64,7 @@ pub async fn serve<B: Backend>(
         token,
         permits: Semaphore::new(MAX_CONCURRENT),
     });
-    let router = Router::new()
-        .route(PATH, any(handle::<B>))
-        .with_state(app);
+    let router = Router::new().route(PATH, any(handle::<B>)).with_state(app);
     let (shutdown, stopped) = oneshot::channel::<()>();
     let task = tokio::spawn(async move {
         let _ = axum::serve(listener, router)
@@ -75,7 +73,11 @@ pub async fn serve<B: Backend>(
             })
             .await;
     });
-    Ok(Running { addr, shutdown: Some(shutdown), task })
+    Ok(Running {
+        addr,
+        shutdown: Some(shutdown),
+        task,
+    })
 }
 
 fn plain(status: StatusCode, message: &str) -> Response {
@@ -84,7 +86,12 @@ fn plain(status: StatusCode, message: &str) -> Response {
         "id": null,
         "error": {"code": -32600, "message": message}
     });
-    (status, [(header::CONTENT_TYPE, "application/json")], body.to_string()).into_response()
+    (
+        status,
+        [(header::CONTENT_TYPE, "application/json")],
+        body.to_string(),
+    )
+        .into_response()
 }
 
 /// `127.0.0.1`, `localhost` or `[::1]`, with any port.
@@ -92,9 +99,14 @@ fn is_loopback_host(authority: &str) -> bool {
     let host = if let Some(rest) = authority.strip_prefix('[') {
         rest.split(']').next().unwrap_or("")
     } else {
-        authority.rsplit_once(':').map_or(authority, |(host, _)| host)
+        authority
+            .rsplit_once(':')
+            .map_or(authority, |(host, _)| host)
     };
-    matches!(host.to_ascii_lowercase().as_str(), "127.0.0.1" | "localhost" | "::1")
+    matches!(
+        host.to_ascii_lowercase().as_str(),
+        "127.0.0.1" | "localhost" | "::1"
+    )
 }
 
 fn is_local_origin(origin: &str) -> bool {
@@ -107,7 +119,9 @@ fn is_local_origin(origin: &str) -> bool {
 fn bearer(headers: &HeaderMap) -> Option<&str> {
     let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
     let (scheme, token) = value.split_once(' ')?;
-    scheme.eq_ignore_ascii_case("bearer").then_some(token.trim())
+    scheme
+        .eq_ignore_ascii_case("bearer")
+        .then_some(token.trim())
 }
 
 fn text(headers: &HeaderMap, name: &str) -> Option<String> {
@@ -137,8 +151,15 @@ async fn handle<B: Backend>(State(app): State<Arc<App<B>>>, request: Request<Bod
     match parts.method {
         Method::POST => {}
         Method::DELETE => {
-            let ended = session.as_deref().is_some_and(|id| app.server.end_session(id));
-            return if ended { StatusCode::NO_CONTENT } else { StatusCode::NOT_FOUND }.into_response();
+            let ended = session
+                .as_deref()
+                .is_some_and(|id| app.server.end_session(id));
+            return if ended {
+                StatusCode::NO_CONTENT
+            } else {
+                StatusCode::NOT_FOUND
+            }
+            .into_response();
         }
         _ => {
             let mut response = plain(StatusCode::METHOD_NOT_ALLOWED, "use POST");
@@ -162,11 +183,18 @@ async fn handle<B: Backend>(State(app): State<Arc<App<B>>>, request: Request<Bod
     let reply = app.server.handle(&bytes, &ctx).await;
     let status = StatusCode::from_u16(reply.status).unwrap_or(StatusCode::OK);
     let mut response = match reply.body {
-        Some(body) => (status, [(header::CONTENT_TYPE, "application/json")], body.to_string())
+        Some(body) => (
+            status,
+            [(header::CONTENT_TYPE, "application/json")],
+            body.to_string(),
+        )
             .into_response(),
         None => status.into_response(),
     };
-    if let Some(id) = reply.session_id.and_then(|id| HeaderValue::from_str(&id).ok()) {
+    if let Some(id) = reply
+        .session_id
+        .and_then(|id| HeaderValue::from_str(&id).ok())
+    {
         response.headers_mut().insert("mcp-session-id", id);
     }
     response
@@ -178,10 +206,21 @@ mod tests {
 
     #[test]
     fn only_loopback_hosts_and_origins_pass() {
-        for ok in ["127.0.0.1:4000", "localhost", "LOCALHOST:1", "[::1]:80", "127.0.0.1"] {
+        for ok in [
+            "127.0.0.1:4000",
+            "localhost",
+            "LOCALHOST:1",
+            "[::1]:80",
+            "127.0.0.1",
+        ] {
             assert!(is_loopback_host(ok), "{ok}");
         }
-        for bad in ["evil.com", "127.0.0.1.evil.com:80", "10.0.0.1:80", "localhost.evil.com"] {
+        for bad in [
+            "evil.com",
+            "127.0.0.1.evil.com:80",
+            "10.0.0.1:80",
+            "localhost.evil.com",
+        ] {
             assert!(!is_loopback_host(bad), "{bad}");
         }
         assert!(is_local_origin("http://localhost:5173"));

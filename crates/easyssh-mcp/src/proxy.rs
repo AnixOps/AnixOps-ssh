@@ -40,7 +40,11 @@ pub fn run<R: BufRead, W: Write>(
         if line.is_empty() && !too_long {
             continue;
         }
-        let parsed: Option<Value> = if too_long { None } else { serde_json::from_str(line).ok() };
+        let parsed: Option<Value> = if too_long {
+            None
+        } else {
+            serde_json::from_str(line).ok()
+        };
         // Only a request (it has an id) gets an answer, including a failure.
         let id = parsed.as_ref().and_then(|m| m.get("id")).cloned();
         let reply = if too_long {
@@ -137,7 +141,9 @@ fn forward(
         .ok_or_else(|| "AnixOps SSH sent an unreadable answer".to_owned())?;
     let mut chunked = false;
     for line in lines {
-        let Some((name, value)) = line.split_once(':') else { continue };
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
         match name.trim().to_ascii_lowercase().as_str() {
             "mcp-session-id" => *session = Some(value.trim().to_owned()),
             "transfer-encoding" => chunked = value.to_ascii_lowercase().contains("chunked"),
@@ -150,7 +156,11 @@ fn forward(
                 .to_owned(),
         );
     }
-    let payload = if chunked { dechunk(payload) } else { payload.to_vec() };
+    let payload = if chunked {
+        dechunk(payload)
+    } else {
+        payload.to_vec()
+    };
     if payload.iter().all(u8::is_ascii_whitespace) {
         return if (200..300).contains(&status) {
             Ok(None)
@@ -161,7 +171,9 @@ fn forward(
     // Keep the "one message per line" rule.
     match serde_json::from_slice::<Value>(&payload) {
         Ok(value) => Ok(Some(value.to_string())),
-        Err(_) => Err(format!("AnixOps SSH answered HTTP {status} with something unreadable")),
+        Err(_) => Err(format!(
+            "AnixOps SSH answered HTTP {status} with something unreadable"
+        )),
     }
 }
 
@@ -202,7 +214,10 @@ mod tests {
         assert_eq!(text.lines().count(), 1, "{text}");
         let reply: Value = serde_json::from_str(text.trim()).unwrap();
         assert_eq!(reply["id"], 7);
-        assert!(reply["error"]["message"].as_str().unwrap().contains("Open AnixOps SSH"));
+        assert!(reply["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Open AnixOps SSH"));
     }
 
     #[test]
@@ -214,7 +229,12 @@ mod tests {
         run(
             Cursor::new("{\"jsonrpc\":\"2.0\",\"id\":\"a\",\"method\":\"ping\"}\n"),
             &mut out,
-            || Ok(Endpoint { port, token: "t".into() }),
+            || {
+                Ok(Endpoint {
+                    port,
+                    token: "t".into(),
+                })
+            },
         )
         .unwrap();
         assert!(String::from_utf8(out).unwrap().contains("not running"));
@@ -222,6 +242,9 @@ mod tests {
 
     #[test]
     fn chunked_bodies_are_joined() {
-        assert_eq!(dechunk(b"5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n"), b"hello world");
+        assert_eq!(
+            dechunk(b"5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n"),
+            b"hello world"
+        );
     }
 }

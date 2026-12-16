@@ -187,14 +187,40 @@ pub fn definitions() -> Vec<Value> {
 pub enum Call {
     ListHosts,
     ListSessions,
-    ReadTerminal { session_id: String, max_lines: usize },
-    OpenSession { host_id: String },
-    RunCommand { host_id: String, command: String, timeout_secs: u64 },
-    SendInput { session_id: String, text: String, enter: bool },
-    ListFiles { host_id: String, path: String },
-    ReadFile { host_id: String, path: String, base64: bool },
-    WriteFile { host_id: String, path: String, content: Vec<u8> },
-    ServerStatus { host_id: String },
+    ReadTerminal {
+        session_id: String,
+        max_lines: usize,
+    },
+    OpenSession {
+        host_id: String,
+    },
+    RunCommand {
+        host_id: String,
+        command: String,
+        timeout_secs: u64,
+    },
+    SendInput {
+        session_id: String,
+        text: String,
+        enter: bool,
+    },
+    ListFiles {
+        host_id: String,
+        path: String,
+    },
+    ReadFile {
+        host_id: String,
+        path: String,
+        base64: bool,
+    },
+    WriteFile {
+        host_id: String,
+        path: String,
+        content: Vec<u8>,
+    },
+    ServerStatus {
+        host_id: String,
+    },
 }
 
 struct Args<'a>(&'a Map<String, Value>);
@@ -291,7 +317,12 @@ pub fn parse(tool: Tool, arguments: Option<&Value>) -> Result<Call, String> {
         Tool::RunCommand => Call::RunCommand {
             host_id: args.non_empty("host_id", 256)?,
             command: args.non_empty("command", MAX_COMMAND_CHARS)?,
-            timeout_secs: args.integer("timeout_secs", DEFAULT_TIMEOUT_SECS, 1, MAX_TIMEOUT_SECS)?,
+            timeout_secs: args.integer(
+                "timeout_secs",
+                DEFAULT_TIMEOUT_SECS,
+                1,
+                MAX_TIMEOUT_SECS,
+            )?,
         },
         Tool::SendInput => Call::SendInput {
             session_id: args.non_empty("session_id", 256)?,
@@ -371,7 +402,11 @@ mod tests {
             assert_eq!(schema["additionalProperties"], false);
             let properties = schema["properties"].as_object().unwrap();
             for key in schema["required"].as_array().unwrap() {
-                assert!(properties.contains_key(key.as_str().unwrap()), "{}", tool.name());
+                assert!(
+                    properties.contains_key(key.as_str().unwrap()),
+                    "{}",
+                    tool.name()
+                );
             }
             for (key, value) in properties {
                 assert!(value["type"].is_string(), "{} {key}", tool.name());
@@ -384,39 +419,80 @@ mod tests {
 
     #[test]
     fn act_tools_are_exactly_the_four() {
-        let act: Vec<&str> = ALL.iter().filter(|t| t.is_act()).map(|t| t.name()).collect();
-        assert_eq!(act, ["open_session", "run_command", "send_input", "write_file"]);
+        let act: Vec<&str> = ALL
+            .iter()
+            .filter(|t| t.is_act())
+            .map(|t| t.name())
+            .collect();
+        assert_eq!(
+            act,
+            ["open_session", "run_command", "send_input", "write_file"]
+        );
     }
 
     #[test]
     fn arguments_are_checked() {
         let bad = |tool, args: Value| parse(tool, Some(&args)).unwrap_err();
         assert!(bad(Tool::RunCommand, json!({"host_id": "h"})).contains("command is required"));
-        assert!(bad(Tool::RunCommand, json!({"host_id": "h", "command": "x", "timeout_secs": 301}))
-            .contains("timeout_secs"));
-        assert!(bad(Tool::ReadTerminal, json!({"session_id": "s", "max_lines": 2001}))
-            .contains("max_lines"));
-        assert!(bad(Tool::ReadTerminal, json!({"session_id": "s", "max_lines": 0})).contains("max_lines"));
+        assert!(bad(
+            Tool::RunCommand,
+            json!({"host_id": "h", "command": "x", "timeout_secs": 301})
+        )
+        .contains("timeout_secs"));
+        assert!(bad(
+            Tool::ReadTerminal,
+            json!({"session_id": "s", "max_lines": 2001})
+        )
+        .contains("max_lines"));
+        assert!(bad(
+            Tool::ReadTerminal,
+            json!({"session_id": "s", "max_lines": 0})
+        )
+        .contains("max_lines"));
         assert!(bad(Tool::SendInput, json!({"session_id": "s", "text": 5})).contains("string"));
         assert!(bad(Tool::ListHosts, json!({"x": 1})).contains("unknown argument"));
-        assert!(bad(Tool::ReadFile, json!({"host_id": "h", "path": "p", "encoding": "rot13"}))
-            .contains("encoding"));
-        assert!(bad(Tool::WriteFile, json!({"host_id": "h", "path": "p", "content": "!!", "encoding": "base64"}))
-            .contains("base64"));
+        assert!(bad(
+            Tool::ReadFile,
+            json!({"host_id": "h", "path": "p", "encoding": "rot13"})
+        )
+        .contains("encoding"));
+        assert!(bad(
+            Tool::WriteFile,
+            json!({"host_id": "h", "path": "p", "content": "!!", "encoding": "base64"})
+        )
+        .contains("base64"));
         assert!(parse(Tool::ListHosts, Some(&json!([]))).is_err());
         assert_eq!(
             parse(Tool::ReadTerminal, Some(&json!({"session_id": "s"}))).unwrap(),
-            Call::ReadTerminal { session_id: "s".into(), max_lines: 200 }
+            Call::ReadTerminal {
+                session_id: "s".into(),
+                max_lines: 200
+            }
         );
         assert_eq!(
             parse(Tool::ListFiles, Some(&json!({"host_id": "h"}))).unwrap(),
-            Call::ListFiles { host_id: "h".into(), path: ".".into() }
+            Call::ListFiles {
+                host_id: "h".into(),
+                path: ".".into()
+            }
         );
         assert_eq!(
-            parse(Tool::SendInput, Some(&json!({"session_id": "s", "text": "ls"}))).unwrap(),
-            Call::SendInput { session_id: "s".into(), text: "ls".into(), enter: false }
+            parse(
+                Tool::SendInput,
+                Some(&json!({"session_id": "s", "text": "ls"}))
+            )
+            .unwrap(),
+            Call::SendInput {
+                session_id: "s".into(),
+                text: "ls".into(),
+                enter: false
+            }
         );
         let big = "x".repeat(MAX_FILE_BYTES + 1);
-        assert!(bad(Tool::WriteFile, json!({"host_id": "h", "path": "p", "content": big})).contains("1 MiB"));
+        assert!(bad(
+            Tool::WriteFile,
+            json!({"host_id": "h", "path": "p", "content": big})
+        )
+        .contains("1 MiB"));
     }
 }

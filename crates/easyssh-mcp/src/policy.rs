@@ -49,7 +49,9 @@ impl Level {
 pub enum Gate {
     Deny,
     /// Ask; `offer_run` says whether "allow until restart" is offered.
-    Ask { offer_run: bool },
+    Ask {
+        offer_run: bool,
+    },
     Allow,
 }
 
@@ -120,7 +122,11 @@ mod tests {
             (Level::AllowRun, true, Gate::Ask { offer_run: false }),
         ];
         for (level, production, expected) in cases {
-            assert_eq!(Policy::new(level).gate(production), expected, "{level:?} {production}");
+            assert_eq!(
+                Policy::new(level).gate(production),
+                expected,
+                "{level:?} {production}"
+            );
         }
     }
 

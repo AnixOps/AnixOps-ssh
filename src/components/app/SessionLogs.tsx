@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Overlay } from "@/components/ui/overlay";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip } from "@/components/ui/tooltip";
-import { logDelete, logExport, logList, logOpen, logSettingsGet, logSettingsSave } from "@/lib/aiBackend";
+import { logDelete, logExport, logList, logOpen, logSettingsGet, logSettingsSave } from "@/lib/logBackend";
 import { isVaultLocked } from "@/lib/backend";
 import { t } from "@/lib/i18n";
 import {
