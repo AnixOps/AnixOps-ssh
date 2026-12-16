@@ -826,6 +826,7 @@ check("复制粘贴", "paste-history", "粘贴历史（iTerm2 Paste History）�
   await waitScreen(page, /echo ph-\$/);
   // The popup fades out first; the keyboard is back in the terminal only once it is gone.
   await popup.waitFor({ state: "detached" });
+  await page.waitForFunction(() => document.activeElement?.classList.contains("xterm-helper-textarea"));
   await page.keyboard.press("Enter");
   await waitScreen(page, /^ph-21$/m);
   return "两次粘贴都在历史里，搜索 ph- 只剩一条，回车粘回并执行得到 ph-21";
@@ -852,6 +853,8 @@ check("复制粘贴", "composer", "命令编辑器（iTerm2 Composer）：多行
   if (!(await box.inputValue()).includes("comp-one")) throw new Error("↑ 没有调出历史");
   await page.keyboard.press("Escape");
   await box.waitFor({ state: "detached" });
+  // The keyboard is back in the terminal a frame or two after the box has gone.
+  await page.waitForFunction(() => document.activeElement?.classList.contains("xterm-helper-textarea"));
   await run(page, "echo back-in-terminal");
   await waitScreen(page, /^back-in-terminal$/m);
   return "两行一起发送并执行；Shift+Enter 换行；↑ 调出历史；Esc 关闭后键盘回终端";
