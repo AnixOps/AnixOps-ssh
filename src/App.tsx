@@ -1,6 +1,7 @@
 import { AnimatePresence, MotionConfig } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AskpassDialog } from "@/components/app/AskpassDialog";
+import { McpHost } from "@/components/app/McpHost";
 import { HostKeyDialog } from "@/components/app/HostKeyDialog";
 import { VaultUnlockDialog } from "@/components/app/VaultUnlockDialog";
 import { CommandPalette, type PaneAction } from "@/components/app/CommandPalette";
@@ -77,6 +78,7 @@ import { loadSettings } from "@/lib/settings";
 import { FirstRunPrompt } from "@/components/app/FirstRunPrompt";
 import { appShortcut, inTerminal, type AppShortcut } from "@/lib/shortcuts";
 import { focusTerminal, terminalFor } from "@/lib/terminals";
+import type { BridgeDeps } from "@/lib/mcpBridge";
 import { cn } from "@/lib/utils";
 
 let nextTab = 1;
@@ -290,6 +292,7 @@ export function App() {
     const tab = newTab(hostId, title, color);
     setTabs((current) => [...current, tab]);
     setActiveKey(tab.key);
+    return tab;
   }, []);
 
   // Clicking a host focuses its open tab; a new session needs a closed tab.
@@ -311,6 +314,33 @@ export function App() {
       else addTab(hostId, formatTarget(target), null);
     },
     [tabs, addTab],
+  );
+
+  // What the MCP server may ask about the open terminals (McpHost). Read
+  // through refs so the handlers always see the current tabs.
+  const mcpRef = useRef({ tabs, hosts: snapshot.hosts, addTab });
+  mcpRef.current = { tabs, hosts: snapshot.hosts, addTab };
+  const mcpDeps = useMemo<BridgeDeps>(
+    () => ({
+      tabs: () =>
+        mcpRef.current.tabs.map((tab) => ({
+          hostId: tab.hostId,
+          title: tab.title,
+          paneIds: leaves(tab.panes.tree),
+          paneConnected: (paneId) => tab.paneStatus[paneId]?.state === "connected",
+        })),
+      hostName: (hostId) => mcpRef.current.hosts.find((host) => host.id === hostId)?.name ?? null,
+      terminal: (paneId) => terminalFor(paneId),
+      openHost: (hostId) => {
+        const { tabs: open, hosts, addTab: add } = mcpRef.current;
+        const existing = open.find((tab) => tab.hostId === hostId);
+        if (existing) return leaves(existing.panes.tree)[0] ?? null;
+        const host = hosts.find((candidate) => candidate.id === hostId);
+        if (!host) return null;
+        return leaves(add(host.id, host.name, host.color).panes.tree)[0] ?? null;
+      },
+    }),
+    [],
   );
 
   const saveAdhoc = useCallback((tab: Tab) => {
@@ -975,6 +1005,7 @@ export function App() {
       </AnimatePresence>
       <DeepLinkHandler onOpenHost={openHost} onQuickConnect={quickConnect} onError={setLoadError} />
       <AskpassDialog />
+      <McpHost deps={mcpDeps} />
       <HostKeyDialog />
       <VaultUnlockDialog />
       <AnimatePresence>{shortcutsOpen && <ShortcutList onClose={() => setShortcutsOpen(false)} />}</AnimatePresence>

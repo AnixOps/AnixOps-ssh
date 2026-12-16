@@ -1,16 +1,15 @@
-//! Removes obvious secrets from terminal context before it is shown for
-//! review and sent.
+//! Removes obvious secrets from everything a tool returns to an AI client.
 //!
 //! This is deliberately not the telemetry scrubber: that one also removes
-//! host names, addresses and paths, which the model needs to give a useful
-//! answer, and the user is shown the result anyway. This one removes what
-//! should never leave the machine whatever the question is: private keys,
+//! host names, addresses and paths, which the AI client needs to be useful.
+//! This one removes what should never leave the machine whatever the
+//! question is: private keys,
 //! access tokens, passwords given as `name=value` or as command-line flags,
 //! and passwords inside URLs. Each removal leaves `[REDACTED:kind]` in the
 //! text and is counted, so the review step can say what was taken out.
 //!
-//! It is a safety net for the obvious, not a guarantee: the user reviews the
-//! exact text before sending.
+//! It is a safety net for the obvious, not a guarantee: the user approves what
+//! an AI client does, and the activity log shows it.
 
 use regex::{Captures, Regex};
 use std::collections::BTreeMap;

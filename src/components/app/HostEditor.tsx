@@ -33,7 +33,7 @@ import {
   type SerialParity,
   type SerialPortInfo,
 } from "@/lib/backend";
-import { logHostSet, logSettingsGet } from "@/lib/aiBackend";
+import { logHostSet, logSettingsGet } from "@/lib/logBackend";
 import { t } from "@/lib/i18n";
 import { hostKeepSession, setHostKeepSession, type KeepSession } from "@/lib/keepSession";
 import { choiceValue, hostChoice, type HostChoice } from "@/lib/sessionLogs";

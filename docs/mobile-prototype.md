@@ -97,7 +97,7 @@ gated to Linux and macOS targets so it stays out of Android and iOS: `easyssh-co
 Desktop-only dependencies are kept out of the mobile build by target tables in
 `src-tauri/Cargo.toml` (`cfg(not(any(target_os = "android", target_os = "ios")))`):
 `easysshd`, `portable-pty`, `easyssh-unlock`, the vault's `os-keyring` feature,
-`easyssh-telemetry`, `easyssh-ai`, the dialog and opener plugins. `serialport`
+`easyssh-telemetry`, `easyssh-mcp`, the dialog and opener plugins. `serialport`
 lives inside `easysshd`, so it never reaches the mobile build; the OpenSSH
 wrapper in `easyssh-core` still compiles there (it is plain `std::process`), but
 nothing on mobile calls it. The Tauri capabilities are split
@@ -360,7 +360,7 @@ a host in and, later, sync.
 - The iOS project (`src-tauri/gen/apple`) is generated on macOS only, so it was
   produced by the iOS CI job and checked in from there (the job regenerates it
   only when the folder is missing).
-- Telemetry, AI, serial ports, local shells, split panes, snippets, tunnels and
+- Telemetry, the MCP server, serial ports, local shells, split panes, snippets, tunnels and
   file transfer are desktop only in this prototype. The web view's error reporter
   calls `telemetry_report_frontend`, which is a no-op on mobile.
 

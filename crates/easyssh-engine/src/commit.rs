@@ -52,6 +52,62 @@ impl CommitFs for Sftp {
     }
 }
 
+/// What a whole-file write needs on top of the commit: creating the
+/// temporary file and keeping the original's permission bits.
+#[async_trait]
+pub(crate) trait WriteFs: CommitFs {
+    /// Creates `path` (a name nobody else uses), writes `data` and closes it.
+    async fn write_new(&self, path: &str, data: &[u8]) -> Result<(), SshError>;
+    /// The permission bits of `path`, if it exists and has them.
+    async fn mode(&self, path: &str) -> Option<u32>;
+    async fn set_mode(&self, path: &str, mode: u32) -> Result<(), SshError>;
+}
+
+#[async_trait]
+impl WriteFs for Sftp {
+    async fn write_new(&self, path: &str, data: &[u8]) -> Result<(), SshError> {
+        self.write_file(path, data).await
+    }
+    async fn mode(&self, path: &str) -> Option<u32> {
+        self.stat(path).await.ok().and_then(|s| s.permissions)
+    }
+    async fn set_mode(&self, path: &str, mode: u32) -> Result<(), SshError> {
+        self.set_stat(path, Some(mode), None).await
+    }
+}
+
+/// `dir/.name.easyssh-mcp-<token>`: the temporary file of a whole-file write.
+pub(crate) fn temp_path(target: &str, token: &str) -> String {
+    let cut = target.rfind('/').map_or(0, |cut| cut + 1);
+    format!("{}.{}.easyssh-mcp-{token}", &target[..cut], &target[cut..])
+}
+
+/// Writes `data` to `target` without ever cutting the original short: a
+/// temporary file next to it is written in full, then committed over the
+/// target (see [`commit`]). On any error the temporary file is removed and
+/// the original is still reachable.
+pub(crate) async fn write_atomic<F: WriteFs>(
+    fs: &F,
+    target: &str,
+    data: &[u8],
+    token: &str,
+) -> Result<(), SshError> {
+    let part = temp_path(target, token);
+    let result = async {
+        fs.write_new(&part, data).await?;
+        if let Some(mode) = fs.mode(target).await {
+            // Best effort: the new file only keeps the old file's bits.
+            let _ = fs.set_mode(&part, mode).await;
+        }
+        commit(fs, &part, target, &token[..token.len().min(12)]).await
+    }
+    .await;
+    if result.is_err() {
+        let _ = fs.remove_file(&part).await;
+    }
+    result
+}
+
 /// `.<name>.easyssh-bak-<token>` in the folder of `target`.
 pub(crate) fn backup_path(target: &str, token: &str) -> String {
     let (dir, name) = match target.rfind('/') {
@@ -301,6 +357,110 @@ mod tests {
             self.files.lock().unwrap().remove(path);
             Ok(())
         }
+    }
+
+    #[async_trait]
+    impl WriteFs for Fake {
+        async fn write_new(&self, path: &str, data: &[u8]) -> Result<(), SshError> {
+            match self.due("write") {
+                Some((error, applied)) => {
+                    if applied {
+                        // A cut-off file: the data stopped halfway.
+                        let half = data[..data.len() / 2].to_vec();
+                        self.files.lock().unwrap().insert(path.to_owned(), half);
+                    }
+                    Err(error)
+                }
+                None => {
+                    self.files
+                        .lock()
+                        .unwrap()
+                        .insert(path.to_owned(), data.to_vec());
+                    Ok(())
+                }
+            }
+        }
+        async fn mode(&self, _path: &str) -> Option<u32> {
+            Some(0o640)
+        }
+        async fn set_mode(&self, _path: &str, _mode: u32) -> Result<(), SshError> {
+            match self.due("chmod") {
+                Some((error, _)) => Err(error),
+                None => Ok(()),
+            }
+        }
+    }
+
+    const MCP_TEMP: &str = "/srv/.a.txt.easyssh-mcp-tok123456789ab";
+
+    #[tokio::test]
+    async fn an_atomic_write_replaces_the_file_and_leaves_no_temporary() {
+        for posix in [true, false] {
+            let fake = Fake::new(&[(TARGET, "old")]);
+            let fake = if posix { fake.with_posix() } else { fake };
+            write_atomic(&fake, TARGET, b"new", "tok123456789abcdef")
+                .await
+                .unwrap();
+            assert_eq!(fake.names(), [TARGET], "posix {posix}");
+            assert_eq!(fake.text(TARGET).as_deref(), Some("new"));
+        }
+        assert_eq!(temp_path(TARGET, "t"), "/srv/.a.txt.easyssh-mcp-t");
+        assert_eq!(temp_path("a.txt", "t"), ".a.txt.easyssh-mcp-t");
+    }
+
+    #[tokio::test]
+    async fn a_failure_at_every_step_keeps_the_original_and_a_retry_works() {
+        let steps: [(&'static str, usize, bool); 6] = [
+            ("write", 1, false),
+            ("write", 1, true),
+            ("posix", 1, false),
+            ("posix", 1, true),
+            ("rename", 1, false),
+            ("rename", 2, false),
+        ];
+        for posix in [true, false] {
+            for (op, nth, applied) in steps {
+                let fake = Fake::new(&[(TARGET, "old")]);
+                let fake = if posix { fake.with_posix() } else { fake };
+                fake.fail(op, nth, dropped, applied);
+                let result = write_atomic(&fake, TARGET, b"newer", "tok123456789abcdef").await;
+                if result.is_ok() {
+                    // The fault was on a step this server never takes.
+                    assert_eq!(fake.text(TARGET).as_deref(), Some("newer"));
+                    continue;
+                }
+                // Whole old, whole new (the answer was lost after it worked),
+                // or the old one at its backup; never a cut-off file.
+                assert!(
+                    matches!(fake.text(TARGET).as_deref(), Some("old" | "newer"))
+                        || fake
+                            .names()
+                            .iter()
+                            .any(|n| fake.text(n).as_deref() == Some("old")),
+                    "posix {posix} {op}#{nth} applied {applied}: {:?}",
+                    fake.names()
+                );
+                assert!(
+                    fake.text(MCP_TEMP).is_none(),
+                    "{op}: the temporary file is removed"
+                );
+                fake.heal();
+                write_atomic(&fake, TARGET, b"newer", "tok123456789abcdef")
+                    .await
+                    .unwrap();
+                assert_eq!(fake.text(TARGET).as_deref(), Some("newer"));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_chmod_does_not_fail_the_write() {
+        let fake = Fake::new(&[(TARGET, "old")]).with_posix();
+        fake.fail("chmod", 1, denied, false);
+        write_atomic(&fake, TARGET, b"new", "tok123456789abcdef")
+            .await
+            .unwrap();
+        assert_eq!(fake.text(TARGET).as_deref(), Some("new"));
     }
 
     fn fixture() -> Fake {

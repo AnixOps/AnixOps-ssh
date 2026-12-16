@@ -4216,6 +4216,131 @@
       ],
       "additionalProperties": false,
       "description": "Command `transfer.verify` payload: compare SHA-256 of a local and a remote file. Reply: TransferVerifyOutcome."
+    },
+    "ExecRunParams": {
+      "type": "object",
+      "properties": {
+        "host_id": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string",
+          "description": "The command line, run by the login shell."
+        },
+        "timeout_secs": {
+          "type": "integer",
+          "description": "Give up after this many seconds (default 60, at most 300)."
+        },
+        "max_bytes": {
+          "type": "integer",
+          "description": "Keep at most this many bytes of each of stdout and stderr (default 262144)."
+        }
+      },
+      "required": [
+        "host_id",
+        "command"
+      ],
+      "additionalProperties": false,
+      "description": "Command `exec.run` payload: runs one command on a separate exec channel of the connection the host's terminal already has. Never connects. Used by the MCP server. Reply: ExecRunResult."
+    },
+    "ExecRunResult": {
+      "type": "object",
+      "properties": {
+        "stdout_b64": {
+          "type": "string"
+        },
+        "stderr_b64": {
+          "type": "string"
+        },
+        "exit_code": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "signal": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "timed_out": {
+          "type": "boolean"
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "Output was dropped at max_bytes."
+        }
+      },
+      "required": [
+        "stdout_b64",
+        "stderr_b64",
+        "exit_code",
+        "signal",
+        "timed_out",
+        "truncated"
+      ],
+      "additionalProperties": false
+    },
+    "FileReadParams": {
+      "type": "object",
+      "properties": {
+        "host_id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "max_bytes": {
+          "type": "integer",
+          "description": "Read at most this many bytes."
+        }
+      },
+      "required": [
+        "host_id",
+        "path",
+        "max_bytes"
+      ],
+      "additionalProperties": false,
+      "description": "Command `file.read` payload (russh engine): reads the start of one file over a short-lived SFTP channel. Reply: FileReadResult."
+    },
+    "FileReadResult": {
+      "type": "object",
+      "properties": {
+        "size": {
+          "type": "integer",
+          "description": "The file's size on the server."
+        },
+        "data_b64": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "size",
+        "data_b64"
+      ],
+      "additionalProperties": false
+    },
+    "FileWriteParams": {
+      "type": "object",
+      "properties": {
+        "host_id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "data_b64": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "host_id",
+        "path",
+        "data_b64"
+      ],
+      "additionalProperties": false,
+      "description": "Command `file.write` payload (russh engine): writes a whole file atomically (a temporary file next to it, then a rename); the original survives any failure. Reply: null."
     }
   }
 }
