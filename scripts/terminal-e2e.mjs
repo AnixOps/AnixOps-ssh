@@ -659,18 +659,27 @@ check("窗口", "shortcuts-everywhere", "界面上显示的快捷键在哪里按
   await page.getByRole("dialog").waitFor({ state: "detached", timeout: 2000 });
   await frames(page, 2);
   await page.keyboard.press("Control+Shift+Comma");
-  await page.locator('[data-settings-nav="terminal"]').waitFor({ timeout: 2000 }).catch(async () => {
+  // The first open renders the settings view and its navigation. A busy
+  // runner can finish layout after the shortcut has already moved focus.
+  const settingsPage = page.locator("[data-settings-page]");
+  const terminalSection = page.locator('[data-settings-nav="terminal"]');
+  await Promise.all([
+    page.locator("[data-settings-page]:focus").waitFor({ state: "visible", timeout: 5000 }),
+    terminalSection.waitFor({ state: "visible", timeout: 5000 }),
+  ]).catch(async (error) => {
     const state = await page.evaluate(() => ({
       active: document.activeElement?.tagName + "." + (document.activeElement?.className || ""),
       dialogs: document.querySelectorAll("[role=dialog]").length,
       nav: [...document.querySelectorAll("[data-settings-nav]")].length,
       rail: document.querySelector("[aria-current]")?.textContent ?? null,
     }));
-    throw new Error(`终端外 Ctrl+Shift+, 没有打开设置 ${JSON.stringify(state)}`);
+    throw new Error(`终端外 Ctrl+Shift+, 没有打开设置 ${JSON.stringify(state)}: ${error.message}`);
   });
-  await page.waitForTimeout(200);
   await page.keyboard.press("Escape");
-  await page.locator('[data-settings-nav="terminal"]').waitFor({ state: "detached", timeout: 2000 });
+  await Promise.all([
+    settingsPage.waitFor({ state: "detached", timeout: 5000 }),
+    terminalSection.waitFor({ state: "detached", timeout: 5000 }),
+  ]);
   await openHost(page);
   await page.keyboard.press("Control+Shift+K");
   await page.getByRole("dialog").waitFor({ timeout: 2000 }).catch(() => { throw new Error("终端内 Ctrl+Shift+K 没有打开命令面板"); });
