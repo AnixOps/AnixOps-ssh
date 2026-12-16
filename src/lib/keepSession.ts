@@ -5,7 +5,8 @@ import { t } from "./i18n";
    touch app has the same switch (mobilePrefs.attach); on the desktop it is a
    per-host preference of this computer, kept in local storage. */
 
-export type KeepSession = "off" | "tmux" | "screen";
+/** "tmux-cc" is tmux's control mode (`tmux -CC`): its windows and panes become the app's tabs and splits. */
+export type KeepSession = "off" | "tmux" | "screen" | "tmux-cc";
 
 const KEY = "anixops.keepSession.v1";
 
@@ -15,7 +16,7 @@ function readAll(): Record<string, KeepSession> {
     const out: Record<string, KeepSession> = {};
     if (typeof data === "object" && data !== null) {
       for (const [host, value] of Object.entries(data)) {
-        if (value === "tmux" || value === "screen") out[host] = value;
+        if (value === "tmux" || value === "screen" || value === "tmux-cc") out[host] = value;
       }
     }
     return out;
@@ -62,9 +63,11 @@ export function claimSlot(hostId: string): { slot: number; release: () => void }
 /** What is typed into the new shell: a leading space keeps it out of the
  *  history. Without the multiplexer on the host the shell stays plain and says so. */
 export function attachCommand(kind: Exclude<KeepSession, "off">, name: string): string {
-  const run = kind === "tmux" ? `tmux new -A -s ${name}` : `screen -dRR ${name}`;
-  const notice = t.keepSessionMissing.replace("{tool}", kind);
-  return ` command -v ${kind} >/dev/null 2>&1 && exec ${run} || echo '${notice.replace(/'/g, "")}'\r`;
+  const tool = kind === "screen" ? "screen" : "tmux";
+  const notice = t.keepSessionMissing.replace("{tool}", tool).replace(/'/g, "");
+  // Control mode is not `exec`ed: when tmux lets go (detach), the shell is still there.
+  const run = kind === "tmux-cc" ? `tmux -CC new -A -s ${name}` : `exec ${tool === "tmux" ? `tmux new -A -s ${name}` : `screen -dRR ${name}`}`;
+  return ` command -v ${tool} >/dev/null 2>&1 && ${run} || echo '${notice}'\r`;
 }
 
 /** The line written into the terminal when a new connection replaces a lost
@@ -73,6 +76,6 @@ export function reconnectDivider(now: Date, kept: KeepSession): string {
   const time = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
   const text = (kept === "off" ? t.reconnectDividerNew : t.reconnectDividerKept)
     .replace("{time}", time)
-    .replace("{tool}", kept);
+    .replace("{tool}", kept === "tmux-cc" ? "tmux" : kept);
   return `\x1b[2m${text}\x1b[0m\r\n`;
 }
