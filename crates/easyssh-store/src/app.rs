@@ -13,6 +13,7 @@ use crate::error::{Result, StoreError};
 use crate::store::{Entity, Store};
 use crate::v1::{store_id, MigrationReport, MIGRATION_SETTING};
 use easyssh_core::domain::{SyncPreferences, TelemetryPreferences};
+use easyssh_core::security::validate_alias;
 use easyssh_core::{
     AppConfig, CommandSnippet, Connection, DisplayDensity, ExperimentalFeatures, Group, Locale,
     SidebarPreferences, SshEngine, TerminalPreferences, Theme, Tunnel, Workspace,
@@ -229,11 +230,7 @@ impl Store {
 
     /// Saves one tunnel. Touches nothing else.
     pub fn save_tunnel(&self, tunnel: &Tunnel) -> Result<()> {
-        self.put(&Tunnel {
-            id: store_id(&tunnel.id),
-            host_id: store_id(&tunnel.host_id),
-            ..tunnel.clone()
-        })
+        self.put(&stored_tunnel(tunnel, false)?)
     }
 
     /// Removes a tunnel; returns whether it existed.
@@ -252,7 +249,7 @@ impl Store {
     pub fn upsert_records(&self, config: &AppConfig) -> Result<()> {
         self.in_tx(|| {
             self.conn.execute_batch("PRAGMA defer_foreign_keys = ON")?;
-            let records = Records::of(config);
+            let records = Records::of(config)?;
             for item in &records.groups {
                 self.put(item)?;
             }
@@ -278,7 +275,7 @@ impl Store {
     pub fn replace_all(&self, config: &AppConfig) -> Result<()> {
         self.in_tx(|| {
             self.conn.execute_batch("PRAGMA defer_foreign_keys = ON")?;
-            let records = Records::of(config);
+            let records = Records::of(config)?;
             self.sync_records(records.groups)?;
             self.sync_records(records.hosts)?;
             self.sync_records(records.snippets)?;
@@ -301,6 +298,21 @@ impl Store {
     }
 }
 
+/// A discovered OpenSSH alias has no host row. Hashing its reference would
+/// discard the only information the desktop and daemon can resolve. On import
+/// an explicit host with the same legacy id still takes precedence.
+fn stored_tunnel(tunnel: &Tunnel, explicit_host: bool) -> Result<Tunnel> {
+    let mut record = tunnel.clone();
+    record.id = store_id(&tunnel.id);
+    match tunnel.host_id.strip_prefix("ssh-config:") {
+        Some(alias) if !explicit_host => {
+            validate_alias(alias).map_err(|error| StoreError::Invalid(error.to_string()))?;
+        }
+        _ => record.host_id = store_id(&tunnel.host_id),
+    }
+    Ok(record)
+}
+
 /// The records of an `AppConfig` as the store keeps them: ids that are not
 /// UUIDs (a v1 leftover) become the UUIDs the migration gives them, and a
 /// reference to a group that is not in `config` is dropped.
@@ -312,14 +324,15 @@ struct Records {
 }
 
 impl Records {
-    fn of(config: &AppConfig) -> Self {
+    fn of(config: &AppConfig) -> Result<Self> {
+        let host_ids: BTreeSet<_> = config.connections.iter().map(|c| c.id.as_str()).collect();
         let group_ids: BTreeSet<String> = config.groups.iter().map(|g| store_id(&g.id)).collect();
         let known_group = |id: &Option<String>| {
             id.as_deref()
                 .map(store_id)
                 .filter(|id| group_ids.contains(id))
         };
-        Self {
+        Ok(Self {
             groups: config
                 .groups
                 .iter()
@@ -351,13 +364,9 @@ impl Records {
             tunnels: config
                 .tunnels
                 .iter()
-                .map(|tunnel| Tunnel {
-                    id: store_id(&tunnel.id),
-                    host_id: store_id(&tunnel.host_id),
-                    ..tunnel.clone()
-                })
-                .collect(),
-        }
+                .map(|tunnel| stored_tunnel(tunnel, host_ids.contains(tunnel.host_id.as_str())))
+                .collect::<Result<_>>()?,
+        })
     }
 }
 
