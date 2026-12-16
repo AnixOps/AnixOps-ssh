@@ -94,6 +94,15 @@ const scenes = [
   { name: "palette", query: "", open: ["prod-web-01"], keys: "Control+Shift+K", typeText: "prod" },
   // Settings: one page per section beside the list (`section` picks it).
   { name: "settings", query: "", nav: "设置" },
+  {
+    name: "settings-licenses", query: "", nav: "设置", clicks: [{ name: "查看许可" }],
+    act: async (page) => {
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("searchbox").fill("@xterm/xterm");
+      await dialog.getByRole("button", { name: /@xterm\/xterm@/ }).first().click();
+      await dialog.getByRole("region").filter({ hasText: /----- \[\d+\] -----/ }).waitFor();
+    },
+  },
   { name: "settings-terminal", query: "", nav: "设置", section: "terminal" },
   { name: "settings-files", query: "", nav: "设置", section: "files" },
   { name: "settings-connections", query: "", nav: "设置", section: "connections", scrollEnd: true },
@@ -339,6 +348,7 @@ const mobileScenes = [
   // The narrowest common phone (360 wide), where long English labels wrap first.
   { name: "mobile-hosts-360", query: "mobile=1&lang=en", viewport: { width: 360, height: 740 } },
   { name: "mobile-settings-360", query: "mobile=1&lang=en&vault=bio-off", viewport: { width: 360, height: 740 }, click: "Settings" },
+  { name: "mobile-licenses-360", query: "mobile=1&lang=en", viewport: { width: 360, height: 740 }, steps: [{ name: "Settings" }, { name: "View licenses" }], waitText: "Full text" },
   { name: "mobile-add-host-360", query: "mobile=1&lang=en", viewport: { width: 360, height: 740 }, click: "Add host", scrollEnd: true },
   { name: "mobile-files-360", query: "mobile=1&lang=en", viewport: { width: 360, height: 740 }, steps: [{ name: "More: prod-web-01" }, { role: "menuitem", name: "Files" }], waitText: "deploy.sh" },
   { name: "mobile-forward-form-360", query: "mobile=1&lang=en", viewport: { width: 360, height: 740 }, steps: [{ name: "Forwards" }, { name: "New tunnel" }] },

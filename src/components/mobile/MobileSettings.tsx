@@ -11,6 +11,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
+import { ThirdPartyNoticesRow } from "@/components/ThirdPartyNotices";
 import { ShortcutList } from "@/components/app/ShortcutList";
 import { MobileBarEditor } from "@/components/mobile/MobileBarEditor";
 import { MobileSwitch } from "@/components/mobile/MobileSwitch";
@@ -470,6 +471,9 @@ export function MobileSettings({
             {notice}
           </p>
         )}
+        <SettingsGroup title={t.about}>
+          <ThirdPartyNoticesRow touch />
+        </SettingsGroup>
       </div>
       {screen === "shortcuts" && <ShortcutList onClose={() => setScreen("main")} only={MOBILE_SHORTCUTS} />}
     </div>

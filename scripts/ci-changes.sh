@@ -78,7 +78,7 @@ while IFS= read -r file; do
     # Frontend and docs only. The Rust code includes nothing from these
     # (its include_str!/include_bytes! targets are under crates/ and
     # shell-integration/), and the frontend job builds and tests them.
-    docs/* | *.md | LICENSE | .gitignore | \
+    docs/* | *.md | .gitignore | \
     src/* | public/* | completion/* | index.html | tsconfig.json | vite.config.ts | \
     scripts/check-colors.mjs | scripts/check-specs.mjs | scripts/mobile-e2e.mjs | scripts/screenshots.mjs)
       ;;
@@ -88,12 +88,12 @@ while IFS= read -r file; do
       ;;
   esac
   case "$file" in
-    docs/* | *.md | LICENSE) ;;
+    docs/* | *.md) ;;
     *) terminal=true ;;
   esac
   case "$file" in
     # Packaging: bundle settings, icons, the release scripts and CI itself.
-    src-tauri/tauri.conf.json | src-tauri/icons/* | src-tauri/gen/* | \
+    notices/* | scripts/notices/* | LICENSE | src-tauri/tauri.conf.json | src-tauri/icons/* | src-tauri/gen/* | \
     scripts/build-update-feeds.sh | scripts/windows-sign.ps1 | .github/workflows/*)
       installers=true
       echo "installers: $file" >&2

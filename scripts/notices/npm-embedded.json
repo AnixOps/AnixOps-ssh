@@ -1,0 +1,44 @@
+{
+  "host": "@xterm/addon-image@0.8.0",
+  "integrity": "sha512-b/dqpFn3jUad2pUP5UpF4scPIh0WdxRQL/1qyiahGfUI85XZTCXo0py9G6AcOR2QYUw8eJ8EowGspT7BQcgw6A==",
+  "packages": [
+    {
+      "name": "inwasm",
+      "version": "0.0.13",
+      "license": "MIT",
+      "attribution": "Copyright (c) 2022, 2026 Joerg Breitbart",
+      "source": "https://github.com/jerch/inwasm/blob/9009fd9a2d6352acbb92f649305d957b05f1efe6/LICENSE",
+      "tarball": "https://registry.npmjs.org/inwasm/-/inwasm-0.0.13.tgz",
+      "integrity": "sha512-gmULhw1wfF3tQ19y0TvcNH6A5jN7IuTD51kbZuy+ittUU59d+ZTQMb53wbGQuciMrledgagL3/ohnjUj5qJikQ==",
+      "sha256": {
+        "lib/index.js": "6cf619565970dc9194298f7333cc8538c0ee5b841e85a61c201ef0b9cd5180b4"
+      }
+    },
+    {
+      "name": "sixel",
+      "version": "0.16.0",
+      "license": "MIT",
+      "attribution": "Copyright (c) 2019, Joerg Breitbart",
+      "source": "package/LICENSE",
+      "tarball": "https://registry.npmjs.org/sixel/-/sixel-0.16.0.tgz",
+      "integrity": "sha512-xicu6Y6Cyhmv5rjyHxq2r5RnKerlL/nyZEGjOU5bLCshXkZryc9JFJThTCKPOAtWXCfeWquEKFVFfMPcTD25PA==",
+      "sha256": {
+        "lib/Colors.js": "a390409f0c7eb65bbe1b8f73eb02d361c5a5bc7abb9c40de839ed34748bff09b",
+        "lib/Decoder.js": "33d29d64f39253d8b5bf5e42abbbe1d1ac94f36cf26b89a2bd4b24da9149d645",
+        "lib/wasm.js": "d8fe7ef629a2864507d484c8189c0ae732f7b3f57417fc2c7e000c35ff9f4eab"
+      }
+    },
+    {
+      "name": "xterm-wasm-parts",
+      "version": "0.1.0",
+      "license": "MIT",
+      "attribution": "Copyright (c) 2023 The xterm.js authors. All rights reserved.",
+      "source": "package/lib/base64/Base64Decoder.wasm.js",
+      "tarball": "https://registry.npmjs.org/xterm-wasm-parts/-/xterm-wasm-parts-0.1.0.tgz",
+      "integrity": "sha512-GFE8yNJfdkytGpcsOZhkL3B8XyUqkR/Du3SdxRyFbJg+BBCKm3raaaflgIM4TwNQ2AOLz01BEEuB5FZXx8aNTQ==",
+      "sha256": {
+        "lib/base64/Base64Decoder.wasm.js": "d01f31de49af7d523326a53cf610318917ea2947884f4d73562c78d5e1aa9321"
+      }
+    }
+  ]
+}

@@ -36,6 +36,11 @@
     "active": true,
     "targets": ["nsis", "app", "dmg", "deb", "appimage"],
     "category": "DeveloperTool",
+    "resources": {
+      "../LICENSE": "licenses/AnixOps-SSH.txt",
+      "../notices/Cargo.txt": "licenses/Cargo.txt",
+      "../notices/npm.txt": "licenses/npm.txt"
+    },
     "android": {
       "minSdkVersion": 24
     },

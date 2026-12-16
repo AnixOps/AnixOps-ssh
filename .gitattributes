@@ -1,0 +1,4 @@
+# License texts and lockfile comparisons must be byte-stable on Windows too.
+/LICENSE text eol=lf
+/notices/*.txt text eol=lf
+/scripts/notices/*.toml text eol=lf
