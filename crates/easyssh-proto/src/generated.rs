@@ -637,6 +637,18 @@ pub struct FileWriteParams {
     pub host_id: ::std::string::String,
     pub path: ::std::string::String,
 }
+///Command `files.resolve` payload. Reply: FilesResolveResult.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct FilesResolveParams {
+    pub host_id: ::std::string::String,
+}
+///`FilesResolveResult`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct FilesResolveResult {
+    pub structured: bool,
+}
 ///Rust: domain::Group. `parent_id` has serde(default), so it is optional.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]

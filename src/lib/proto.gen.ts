@@ -1805,6 +1805,22 @@ export interface SftpEntry {
   gid?: number;
 }
 /**
+ * Command `files.resolve` payload. Reply: FilesResolveResult.
+ *
+ * This interface was referenced by `EasySSHProtocol`'s JSON-Schema
+ * via the `definition` "FilesResolveParams".
+ */
+export interface FilesResolveParams {
+  host_id: string;
+}
+/**
+ * This interface was referenced by `EasySSHProtocol`'s JSON-Schema
+ * via the `definition` "FilesResolveResult".
+ */
+export interface FilesResolveResult {
+  structured: boolean;
+}
+/**
  * Command `sftp.open` payload (russh engine). Reply: SftpOpenResult.
  *
  * This interface was referenced by `EasySSHProtocol`'s JSON-Schema

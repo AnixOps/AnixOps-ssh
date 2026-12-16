@@ -93,6 +93,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("exec.run", "ExecRunParams", "ExecRunResult"),
     ("file.read", "FileReadParams", "FileReadResult"),
     ("file.write", "FileWriteParams", ""),
+    ("files.resolve", "FilesResolveParams", "FilesResolveResult"),
     ("sftp.open", "SftpOpenParams", "SftpOpenResult"),
     ("sftp.list", "SftpListParams", "SftpListResult"),
     ("sftp.mkdir", "SftpMkdirParams", ""),

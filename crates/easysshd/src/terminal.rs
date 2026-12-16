@@ -256,6 +256,13 @@ pub struct SpawnOptions {
     pub recorder: Option<Arc<Recorder>>,
 }
 
+/// Bound once, before publishing the session. No credentials are retained.
+struct Master {
+    target: easyssh_core::ConnectionTarget,
+    jump: Option<String>,
+    path: std::path::PathBuf,
+}
+
 /// One terminal session.
 pub struct TermSession {
     on_exit: ExitHook,
@@ -266,6 +273,7 @@ pub struct TermSession {
     io: Backend,
     /// Which engine runs it and why; absent for a local shell.
     engine: Mutex<Option<(String, String)>>,
+    master: std::sync::OnceLock<Master>,
 }
 
 impl TermSession {
@@ -315,6 +323,7 @@ impl TermSession {
                 killer,
             })),
             engine: Mutex::new(None),
+            master: std::sync::OnceLock::new(),
         });
 
         let (exit_tx, exit_rx) = mpsc::channel();
@@ -378,6 +387,7 @@ impl TermSession {
                 closed: closed.clone(),
             })),
             engine: Mutex::new(None),
+            master: std::sync::OnceLock::new(),
         });
         let pump = session.clone();
         std::thread::spawn(move || pump.pump_serial(reader, &closed));
@@ -425,6 +435,7 @@ impl TermSession {
             }),
             io: Backend::Remote(commands),
             engine: Mutex::new(None),
+            master: std::sync::OnceLock::new(),
         });
         let owner = session.clone();
         tokio::spawn(async move {
@@ -498,6 +509,29 @@ impl TermSession {
 
     pub fn host_id(&self) -> Option<&str> {
         self.host_id.as_deref()
+    }
+
+    pub(crate) fn bind_master(
+        &self,
+        connection: &easyssh_core::Connection,
+        path: std::path::PathBuf,
+    ) {
+        let _ = self.master.set(Master {
+            target: connection.target.clone(),
+            jump: connection.proxy_jump.clone(),
+            path,
+        });
+    }
+
+    pub(crate) fn master_for(
+        &self,
+        connection: &easyssh_core::Connection,
+    ) -> Option<std::path::PathBuf> {
+        let master = self.master.get()?;
+        (master.target == connection.target
+            && master.jump == connection.proxy_jump
+            && connection.proxy.is_none())
+        .then(|| master.path.clone())
     }
 
     /// Records which engine runs the session and why.

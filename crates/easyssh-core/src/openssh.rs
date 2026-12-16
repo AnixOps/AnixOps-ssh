@@ -165,6 +165,46 @@ impl SshInvocation {
         })
     }
 
+    /// Use a Unix master for the SFTP subsystem (`None`) or a file checksum
+    /// command (`Some`). A missing or stale socket must never start another
+    /// login. Ignore configuration on this secondary process and deliberately
+    /// fail the proxy if OpenSSH falls back to a fresh transport.
+    pub fn for_control_file(
+        openssh: &OpenSsh,
+        connection: &Connection,
+        control: &Path,
+        command: Option<&str>,
+    ) -> Result<Self, OpenSshError> {
+        refuse_proxy(connection)?;
+        // ControlPath interpolates tokens and environment variables. Only a
+        // literal path can name exactly the socket checked by the daemon.
+        if !control.is_absolute()
+            || !control.to_str().is_some_and(|path| {
+                !path.contains('%') && !path.contains("${") && !path.chars().any(char::is_control)
+            })
+        {
+            return Err(ValidationError::Unsafe {
+                field: "control socket",
+            }
+            .into());
+        }
+        let mut invocation =
+            Self::for_control_command(openssh, connection, control, command.unwrap_or("sftp"))?;
+        invocation.args.splice(
+            ..0,
+            [
+                "-F".into(),
+                "/dev/null".into(),
+                "-o".into(),
+                "ProxyCommand=/usr/bin/false".into(),
+            ],
+        );
+        if command.is_none() {
+            invocation.args.insert(0, "-s".into());
+        }
+        Ok(invocation)
+    }
+
     /// Builds an invocation for a core-owned, fixed remote command. This path
     /// deliberately excludes a connection's interactive remote command.
     pub fn for_fixed_remote_command(
@@ -472,6 +512,59 @@ mod tests {
         let rejected =
             SshInvocation::for_control_command(&OpenSsh, &alias, Path::new("/run/cm-ab"), "a\0b");
         assert!(rejected.is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn control_files_use_only_the_master_even_if_it_disappears() {
+        if OpenSsh.ssh_path().is_err() {
+            return;
+        }
+        let mut endpoint = endpoint();
+        endpoint.remote_command = Some("ignored".into());
+        let socket = Path::new("/run/cm-ab");
+        let sftp = SshInvocation::for_control_file(&OpenSsh, &endpoint, socket, None).unwrap();
+        let command = "sha256sum -- '/a b'";
+        let hash = SshInvocation::for_control_file(
+            &OpenSsh,
+            &Connection::alias("Prod", "production"),
+            socket,
+            Some(command),
+        )
+        .unwrap();
+        let common = [
+            "-F",
+            "/dev/null",
+            "-o",
+            "ProxyCommand=/usr/bin/false",
+            "-S",
+            "/run/cm-ab",
+            "-o",
+            "ControlMaster=no",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "ConnectTimeout=5",
+            "-T",
+        ];
+        assert_eq!(sftp.args[0], "-s");
+        assert_eq!(&sftp.args[1..=common.len()], common);
+        assert_eq!(
+            &sftp.args[1 + common.len()..],
+            ["-p", "2222", "-l", "deploy", "example.com", "sftp"]
+        );
+        assert_eq!(&hash.args[..common.len()], common);
+        assert_eq!(&hash.args[common.len()..], ["production", command]);
+    }
+
+    #[test]
+    fn control_files_reject_ambiguous_socket_paths() {
+        for path in ["none", "relative", "/run/%h", "/run/${USER}", "/run/\n"] {
+            assert!(matches!(
+                SshInvocation::for_control_file(&OpenSsh, &endpoint(), Path::new(path), None),
+                Err(OpenSshError::Validation(_))
+            ));
+        }
     }
 
     #[test]

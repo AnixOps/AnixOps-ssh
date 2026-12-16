@@ -3432,6 +3432,31 @@
       "additionalProperties": false,
       "description": "`modified` is Unix seconds. `uid` and `gid` are present when the server sent them."
     },
+    "FilesResolveParams": {
+      "type": "object",
+      "properties": {
+        "host_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "host_id"
+      ],
+      "additionalProperties": false,
+      "description": "Command `files.resolve` payload. Reply: FilesResolveResult."
+    },
+    "FilesResolveResult": {
+      "type": "object",
+      "properties": {
+        "structured": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "structured"
+      ],
+      "additionalProperties": false
+    },
     "SftpOpenParams": {
       "type": "object",
       "properties": {

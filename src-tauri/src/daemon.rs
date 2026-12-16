@@ -232,20 +232,58 @@ pub fn start(app: &AppHandle) {
     }
 }
 
-/// The daemon link when `host_id` runs on the built-in engine, so file and
-/// tunnel commands go through the daemon (`sftp.*`, `tunnel.*`) and share the
-/// terminal's connection. `None` means the OpenSSH paths apply: no daemon,
-/// the host is on OpenSSH, or the daemon could not tell.
+/// Tunnels use the daemon only on the built-in engine.
 pub async fn russh_link(daemon: &DaemonState, host_id: &str) -> Option<Link> {
     let link = daemon.link()?;
     let answer = link
         .request("engine.resolve", serde_json::json!({ "host_id": host_id }))
         .await
         .ok()?;
-    (answer["engine"].as_str() == Some("russh")).then_some(link)
+    uses_russh(&answer).ok()?.then_some(link)
 }
 
-/// Whether a daemon error means "use the OpenSSH path instead".
+fn uses_russh(answer: &serde_json::Value) -> Result<bool, String> {
+    match answer["engine"].as_str() {
+        Some("russh") => Ok(true),
+        Some("openssh") => Ok(false),
+        _ => Err("invalid engine.resolve response".to_owned()),
+    }
+}
+
+/// Files can use a structured SFTP session on either the built-in engine
+/// or an existing OpenSSH control connection. Choose before doing any I/O
+/// on a file. A failed file operation must never be replayed through the CLI.
+pub async fn files_link(daemon: &DaemonState, host_id: &str) -> Result<Option<Link>, String> {
+    let Some(link) = daemon.link() else {
+        return Ok(None);
+    };
+    let structured =
+        structured_files(|kind| link.request(kind, serde_json::json!({ "host_id": host_id })))
+            .await?;
+    Ok(structured.then_some(link))
+}
+
+async fn structured_files<F>(request: impl Fn(&'static str) -> F) -> Result<bool, String>
+where
+    F: std::future::Future<Output = Result<serde_json::Value, easysshd::link::LinkError>>,
+{
+    match request("files.resolve").await {
+        Ok(answer) => answer["structured"]
+            .as_bool()
+            .ok_or_else(|| "invalid files.resolve response".to_owned()),
+        // An older daemon still owns live sessions during an upgrade. Ask
+        // that same daemon about the engine only for a missing method.
+        Err(error) if error.code == "unknown_command" => {
+            let answer = request("engine.resolve")
+                .await
+                .map_err(|error| error.message)?;
+            uses_russh(&answer)
+        }
+        Err(error) => Err(error.message),
+    }
+}
+
+/// Whether a tunnel error means "use the OpenSSH path instead".
 pub fn use_openssh(error: &easysshd::link::LinkError) -> bool {
     matches!(
         error.code.as_str(),
@@ -269,4 +307,62 @@ pub fn hostkey_reply(
     let link = daemon.link().ok_or("the session daemon is not running")?;
     link.hostkey_reply(id, &decision)
         .map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::structured_files;
+    use easysshd::link::LinkError;
+    use serde_json::json;
+    use std::future::ready;
+
+    fn error(code: &str) -> LinkError {
+        LinkError {
+            code: code.into(),
+            message: format!("{code} from daemon"),
+        }
+    }
+
+    #[tokio::test]
+    async fn explicit_files_support_wins_without_a_second_probe() {
+        for structured in [true, false] {
+            let result = structured_files(|kind| {
+                assert_eq!(kind, "files.resolve");
+                ready(Ok(json!({ "structured": structured })))
+            })
+            .await;
+            assert_eq!(result, Ok(structured));
+        }
+    }
+
+    #[tokio::test]
+    async fn only_an_old_daemon_needs_the_engine_probe() {
+        for (engine, expected) in [("russh", true), ("openssh", false)] {
+            let result = structured_files(|kind| {
+                ready(match kind {
+                    "files.resolve" => Err(error("unknown_command")),
+                    "engine.resolve" => Ok(json!({ "engine": engine })),
+                    _ => panic!("unexpected command {kind}"),
+                })
+            })
+            .await;
+            assert_eq!(result, Ok(expected));
+        }
+    }
+
+    #[tokio::test]
+    async fn resolution_errors_do_not_choose_the_cli() {
+        for code in ["disconnected", "unavailable", "unsupported", "wrong_engine"] {
+            let result = structured_files(|kind| {
+                assert_eq!(kind, "files.resolve");
+                ready(Err(error(code)))
+            })
+            .await;
+            assert_eq!(result, Err(error(code).message));
+        }
+        assert!(structured_files(|_| ready(Ok(json!({})))).await.is_err());
+        assert!(structured_files(|_| ready(Err(error("unknown_command"))))
+            .await
+            .is_err());
+    }
 }
