@@ -7,12 +7,16 @@ export const TERMINAL_MIN_WIDTH = 440;
 export const MONITOR_RAIL_WIDTH = 52;
 /** Width of the files pane (`w-100`). */
 export const FILES_WIDTH = 400;
+/** Width of the toolbelt (`w-80`). It and the files pane share one place, so only one is open. */
+export const TOOLBELT_WIDTH = 320;
 
 export interface WorkspaceFit {
   /** The monitor shows as its rail although the user left it open. */
   monitorRail: boolean;
   /** The files pane floats over the terminal instead of taking width. */
   filesOverlay: boolean;
+  /** The toolbelt floats over the terminal instead of taking width. */
+  toolbeltOverlay: boolean;
 }
 
 /** Decides how the side panes of a tab fit in `width` px so the terminal
@@ -23,22 +27,27 @@ export function fitWorkspace({
   width,
   monitor,
   filesOpen,
+  toolbeltOpen = false,
 }: {
   width: number;
   monitor: { open: boolean; collapsed: boolean; width: number };
   filesOpen: boolean;
+  toolbeltOpen?: boolean;
 }): WorkspaceFit {
-  const fit = { monitorRail: false, filesOverlay: false };
+  const fit = { monitorRail: false, filesOverlay: false, toolbeltOverlay: false };
   // Not measured yet (a hidden tab): keep the user's layout.
   if (width <= 0) return fit;
-  const files = filesOpen ? FILES_WIDTH : 0;
+  const files = filesOpen ? FILES_WIDTH : toolbeltOpen ? TOOLBELT_WIDTH : 0;
   let side = monitor.open ? (monitor.collapsed ? MONITOR_RAIL_WIDTH : monitor.width) : 0;
   if (width - side - files >= TERMINAL_MIN_WIDTH) return fit;
   if (monitor.open && !monitor.collapsed) {
     fit.monitorRail = true;
     side = MONITOR_RAIL_WIDTH;
   }
-  if (filesOpen && width - side - files < TERMINAL_MIN_WIDTH) fit.filesOverlay = true;
+  if (width - side - files < TERMINAL_MIN_WIDTH) {
+    if (filesOpen) fit.filesOverlay = true;
+    else if (toolbeltOpen) fit.toolbeltOverlay = true;
+  }
   return fit;
 }
 

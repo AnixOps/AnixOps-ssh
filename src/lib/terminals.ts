@@ -1,3 +1,5 @@
+import type { TerminalCommands } from "./shellIntegration/attach";
+
 /** Open terminals by tab key, so other panels can paste into them. */
 export interface TerminalTarget {
   /** Pastes text (bracketed when the shell asks for it); `run` presses Enter after. */
@@ -16,6 +18,8 @@ export interface TerminalTarget {
   /** What closing would interrupt: the running command (shell integration),
    *  "" for a full-screen program, null when the shell is idle or unknown. */
   busy(): string | null;
+  /** The commands the shell reported (marks, history, folders); see the toolbelt. */
+  commands?: TerminalCommands;
   /** Enters copy mode (a keyboard cursor over the buffer), or leaves it. */
   toggleCopyMode(): void;
   /** Ends the tab's session (closing the tab); unmounting alone only detaches. */
