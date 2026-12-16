@@ -11,6 +11,7 @@ function terminal(connected = true) {
     paste: () => {},
     connected: () => connected,
     focus: () => {},
+    toggleCopyMode: () => {},
     busy: () => null,
     close: () => {},
   };

@@ -39,6 +39,8 @@ export interface Settings {
   terminalMouseReporting: boolean;
   /** Reconnect by itself, with backoff, when a connection drops. */
   terminalAutoReconnect: boolean;
+  /** Pictures in the output (imgcat, sixel) are drawn in the terminal. */
+  terminalInlineImages: boolean;
   /** The command "Open in editor" starts with the file appended; empty uses the system's default application. */
   editorCommand: string;
   /** The files pane shows the folder the terminal is in (needs shell integration). */
@@ -76,6 +78,7 @@ let current: Settings = {
   terminalOsc52: true,
   terminalMouseReporting: true,
   terminalAutoReconnect: true,
+  terminalInlineImages: true,
   editorCommand: "",
   followTerminalFolder: false,
   filesDoubleClick: "edit",

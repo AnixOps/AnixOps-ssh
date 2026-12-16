@@ -60,6 +60,9 @@ pub struct Settings {
     /// Reconnect by itself, with backoff, when a connection drops.
     #[serde(default = "yes")]
     terminal_auto_reconnect: bool,
+    /// Show inline images (iTerm2 imgcat, sixel) in the terminal.
+    #[serde(default = "yes")]
+    terminal_inline_images: bool,
     /// The editor command for "Open in editor"; empty means the system default.
     #[serde(default)]
     editor_command: String,
@@ -196,6 +199,7 @@ struct TerminalBehaviour {
     osc52: bool,
     mouse_reporting: bool,
     auto_reconnect: bool,
+    inline_images: bool,
 }
 
 impl Default for TerminalBehaviour {
@@ -215,6 +219,7 @@ impl Default for TerminalBehaviour {
             osc52: true,
             mouse_reporting: true,
             auto_reconnect: true,
+            inline_images: true,
         }
     }
 }
@@ -255,6 +260,7 @@ pub fn settings_get() -> Result<Settings, String> {
         terminal_osc52: behaviour.osc52,
         terminal_mouse_reporting: behaviour.mouse_reporting,
         terminal_auto_reconnect: behaviour.auto_reconnect,
+        terminal_inline_images: behaviour.inline_images,
         editor_command: files.editor_command,
         follow_terminal_folder: files.follow_terminal_folder,
         files_double_click: files.double_click,
@@ -312,6 +318,7 @@ pub fn settings_save(settings: Settings) -> Result<(), String> {
         osc52: settings.terminal_osc52,
         mouse_reporting: settings.terminal_mouse_reporting,
         auto_reconnect: settings.terminal_auto_reconnect,
+        inline_images: settings.terminal_inline_images,
     };
     if behaviour != terminal_behaviour() {
         store
@@ -462,6 +469,7 @@ mod tests {
         assert_eq!(empty, TerminalBehaviour::default());
         assert!(empty.warn_multiline_paste && empty.osc52 && !empty.copy_on_select);
         assert!(empty.auto_reconnect);
+        assert!(empty.inline_images);
         // Windows Terminal's Ctrl+C / Ctrl+V: on by default on Windows only.
         assert_eq!(empty.ctrl_copy_paste, cfg!(windows));
         let partial: TerminalBehaviour =

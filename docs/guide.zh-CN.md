@@ -31,6 +31,9 @@ Windows 10/11 在“设置 → 系统 → 可选功能 → 添加 OpenSSH 客户
 - 点一台主机就在新标签页打开终端；已经打开的会直接切过去。
 - `Ctrl+Shift+T` 打开本地终端（Windows 上优先用 PowerShell 7）。
 - 复制粘贴 `Ctrl+Shift+C / V`，查找 `Ctrl+Shift+F`。查找支持区分大小写、全字匹配和正则表达式。字体、行高、光标样式、字号和滚动缓冲在设置里调。
+- **内联图片**：远端的 `imgcat`（iTerm2 协议，OSC 1337）和 sixel（`img2sixel`、`chafa -f sixel`）输出会直接画在终端里；设置 → 终端 →“显示内联图片”可关闭。单张最多约 1600 万像素，最多缓存 64 MB，更旧的图片变成占位符；会话日志里只有原始字节，回放时不显示图片。用法：在服务器上装 [imgcat](https://iterm2.com/utilities/imgcat) 脚本后 `imgcat 图片.png`，或不装脚本直接 `printf '\e]1337;File=inline=1;width=20:%s\a\n' "$(base64 -w0 图片.png)"`（macOS 的 base64 没有 `-w0`，用 `base64 -i 图片.png`）。
+- **复制模式**（iTerm2 Copy Mode / tmux copy-mode）：`Ctrl+Shift+X`（macOS `⌘⇧C`）进入，用键盘在屏幕和回滚里移动光标：`h j k l` 或方向键，`w b e` 按词，`0 ^ $` 行首/首个非空/行尾，`g` / `G` 顶部/底部，`Ctrl+U / Ctrl+D` 半页，`PageUp / PageDown` 整页；`v` 选字符，`V` 选整行；`/` 向后、`?` 向前搜索，`n / N` 重复；`y` 或回车复制并退出，`Esc` 或 `q` 退出。复制模式里按键不会发给远端；暂不支持块选择。
+- **智能选择**（iTerm2 Smart Selection）：四击选中光标下的整个网址、路径（`/` 或 `~` 开头）、邮箱、IPv4/IPv6（可带端口）、`主机:端口`、Git 哈希、UUID 或引号内的文字；中文字符和全角标点会截断词。在这类内容上右键，菜单最前面给出对应操作：路径“在文件面板中打开”（远程主机）、地址“快速连接”、网址“打开链接”，都可“复制”。
 - 连接断开后，底部会出现“重新连接”和“在系统终端中打开”。
 - 应用快捷键都带 Shift（macOS 用 ⌘），在哪里按都一样；`Ctrl+W`、`Ctrl+K` 这些仍然交给 shell。
 
@@ -160,6 +163,7 @@ AnixOps SSH 不内置 AI，也不会让你填写任何 AI 服务的接口地址�
 | 关闭标签页 | Ctrl+Shift+W | ⌘W |
 | 文件面板 | Ctrl+Shift+E | ⌘E |
 | 终端内查找 | Ctrl+Shift+F | ⌘F |
+| 复制模式 | Ctrl+Shift+X | ⌘⇧C |
 | 复制 / 粘贴 | Ctrl+Shift+C / V | ⌘C / ⌘V |
 | 设置 | Ctrl+Shift+,（终端外也可 Ctrl+,） | ⌘, |
 | 查看全部快捷键 | Ctrl+Shift+/（终端外也可 Ctrl+/） | ⌘/ |

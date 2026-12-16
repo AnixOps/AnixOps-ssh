@@ -33,6 +33,7 @@ export type AppShortcut =
   | "prev-prompt"
   | "next-prompt"
   | "clear-terminal"
+  | "copy-mode"
   | "shortcut-list"
   | "settings"
   | "go-hosts"
@@ -105,6 +106,8 @@ export function resolveShortcut(input: KeyInput, mac: boolean): AppShortcut | nu
       return null;
     }
     if (altKey) return null;
+    // iTerm2's Copy Mode key: ⌘⇧C (plain ⌘C stays the native copy).
+    if (letter === "c") return shiftKey ? "copy-mode" : null;
     // Plain ⌘K is the terminal's (clear) or the palette's; resolveGlobalShortcut decides.
     if (letter === "k" && !shiftKey) return null;
     if (isD) return shiftKey ? "split-down" : "split-right";
@@ -124,6 +127,8 @@ export function resolveShortcut(input: KeyInput, mac: boolean): AppShortcut | nu
   if (input.key === "PageDown") return "next-prompt";
   if (letter === "b") return "toggle-broadcast";
   if (input.key === "Enter") return "toggle-maximise";
+  // Copy mode (iTerm2, tmux): Ctrl+Shift+X; ⌘⇧C on macOS, above.
+  if (letter === "x" || input.code === "KeyX") return "copy-mode";
   return letters[letter] ?? null;
 }
 
