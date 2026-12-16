@@ -1181,6 +1181,80 @@ impl Daemon {
                     Ok(Value::Null)
                 })
             }
+            "exec.run" => {
+                let p: proto::ExecRunParams = parse(payload)?;
+                let me = self.upgrade()?;
+                self.background(outbox, req_id, async move {
+                    let timeout = Duration::from_secs(p.timeout_secs.unwrap_or(60).clamp(1, 300) as u64);
+                    let cap = p.max_bytes.unwrap_or(256 * 1024).clamp(1, 4 * 1024 * 1024) as usize;
+                    let b64 = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
+                    let (connection, resolution) = me.resolution(&p.host_id).await?;
+                    let Some(plan) = resolution.plan else {
+                        // OpenSSH: over the control socket of a running
+                        // terminal. It reports no exit status; a failing
+                        // command comes back as an error with its stderr.
+                        let output = me
+                            .openssh_monitor(&p.host_id, &connection, &p.command)
+                            .await?;
+                        let truncated = output.len() > cap;
+                        let mut bytes = output.into_bytes();
+                        bytes.truncate(cap);
+                        return Ok(json!({
+                            "stdout_b64": b64(&bytes), "stderr_b64": "", "exit_code": 0,
+                            "signal": null, "timed_out": false, "truncated": truncated,
+                        }));
+                    };
+                    let lease = me.existing_lease(&plan)?;
+                    // Wrapped in `sh -c` like the monitor, so the login
+                    // shell's quirks do not change what a command means.
+                    let command = format!("sh -c '{}'", p.command.replace('\'', r"'\''"));
+                    match tokio::time::timeout(timeout, lease.exec_capped(&command, cap)).await {
+                        Err(_) => Ok(json!({
+                            "stdout_b64": "", "stderr_b64": "", "exit_code": null,
+                            "signal": null, "timed_out": true, "truncated": false,
+                        })),
+                        Ok(Err(error)) => Err(ssh_fail(error)),
+                        Ok(Ok((output, truncated))) => Ok(json!({
+                            "stdout_b64": b64(&output.stdout),
+                            "stderr_b64": b64(&output.stderr),
+                            "exit_code": output.exit.code(),
+                            "signal": output.exit.signal(),
+                            "timed_out": false,
+                            "truncated": truncated,
+                        })),
+                    }
+                })
+            }
+            "file.read" => {
+                let p: proto::FileReadParams = parse(payload)?;
+                let me = self.upgrade()?;
+                self.background(outbox, req_id, async move {
+                    let limit = p.max_bytes.clamp(1, 8 * 1024 * 1024) as usize;
+                    let (size, data) = me
+                        .with_sftp(&p.host_id, |entry| async move {
+                            entry.read_limited(&p.path, limit).await
+                        })
+                        .await?;
+                    Ok(json!({
+                        "size": size,
+                        "data_b64": base64::engine::general_purpose::STANDARD.encode(data),
+                    }))
+                })
+            }
+            "file.write" => {
+                let p: proto::FileWriteParams = parse(payload)?;
+                let data = base64::engine::general_purpose::STANDARD
+                    .decode(p.data_b64.as_bytes())
+                    .map_err(|e| fail("invalid_command", format!("data_b64: {e}")))?;
+                let me = self.upgrade()?;
+                self.background(outbox, req_id, async move {
+                    me.with_sftp(&p.host_id, |entry| async move {
+                        entry.write_atomic(&p.path, &data).await
+                    })
+                    .await?;
+                    Ok(Value::Null)
+                })
+            }
             "sftp.open" => {
                 let p: proto::SftpOpenParams = parse(payload)?;
                 let me = self.upgrade()?;
@@ -1475,6 +1549,29 @@ impl Daemon {
                 format!("this host runs on OpenSSH: {}", resolution.choice.reason),
             ),
         })
+    }
+
+    /// Runs `work` on a short-lived file session of the host and closes it
+    /// whatever the outcome.
+    async fn with_sftp<T, F, Fut>(&self, host_id: &str, work: F) -> Result<T, Failure>
+    where
+        F: FnOnce(Arc<engine::files::SftpEntry>) -> Fut,
+        Fut: Future<Output = Result<T, SshError>>,
+    {
+        let plan = self.russh_plan(host_id).await?;
+        let (sftp, lease) = self.engine.open_sftp(&plan).await.map_err(ssh_shared)?;
+        let (sftp_id, _home) = self
+            .engine
+            .files
+            .open_with(sftp, lease)
+            .await
+            .map_err(ssh_fail)?;
+        let outcome = match self.engine.files.get(&sftp_id) {
+            Some(entry) => work(entry).await.map_err(ssh_fail),
+            None => Err(fail("unknown_sftp", "the file session ended")),
+        };
+        self.engine.files.close(&sftp_id).await;
+        outcome
     }
 
     /// The connection the host's terminal already has, for the monitor. Never

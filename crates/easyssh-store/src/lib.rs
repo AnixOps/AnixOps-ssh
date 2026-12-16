@@ -12,6 +12,7 @@ pub mod app;
 pub mod cipher;
 pub mod error;
 pub mod import;
+pub mod legacy;
 mod known_hosts;
 pub mod meta;
 mod migrations;
