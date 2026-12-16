@@ -86,13 +86,13 @@ export interface KeyInput {
   metaKey: boolean;
 }
 
-/** Paste history, the composer and session notes: Ctrl+Shift+Y / M / J, ⌘⇧Y / M / J on macOS. */
+/** Paste history, the composer and session notes: Ctrl+Shift+Y / M / L, ⌘⇧Y / M / L on macOS. */
 function productivityShortcut(input: KeyInput): AppShortcut | null {
   if (!input.shiftKey) return null;
   const letter = input.key.toLowerCase();
   if (letter === "y" || input.code === "KeyY") return "paste-history";
   if (letter === "m" || input.code === "KeyM") return "composer";
-  if (letter === "j" || input.code === "KeyJ") return "session-notes";
+  if (letter === "l" || input.code === "KeyL") return "session-notes";
   return null;
 }
 

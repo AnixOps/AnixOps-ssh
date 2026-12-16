@@ -183,7 +183,7 @@ const scenes = [
     open: ["home-nas"],
     type: ["ls"],
     act: async (page, { name }) => {
-      await page.keyboard.press("Control+Shift+J");
+      await page.keyboard.press("Control+Shift+L");
       await page.getByRole("textbox", { name: name("会话笔记") }).fill("# home-nas\n- 备份窗口 02:00-03:30，别重启\n- 跳板机: bastion-eu\n- 磁盘 /dev/sdb 换过一次");
     },
   },

@@ -41,7 +41,7 @@ export const shortcutTable: ShortcutRow[] = [
   { id: "copy-mode", group: "terminal", title: () => t.copyMode, pc: "Ctrl+Shift+X", mac: "⌘⇧C" },
   { id: "paste-history", group: "terminal", title: () => t.pasteHistory, pc: "Ctrl+Shift+Y", mac: "⌘⇧Y" },
   { id: "composer", group: "terminal", title: () => t.composer, pc: "Ctrl+Shift+M", mac: "⌘⇧M" },
-  { id: "session-notes", group: "terminal", title: () => t.sessionNotes, pc: "Ctrl+Shift+J", mac: "⌘⇧J" },
+  { id: "session-notes", group: "terminal", title: () => t.sessionNotes, pc: "Ctrl+Shift+L", mac: "⌘⇧L" },
   { id: "copy", group: "terminal", title: () => t.copy, pc: "Ctrl+Shift+C", mac: "⌘C" },
   { id: "paste", group: "terminal", title: () => t.paste, pc: "Ctrl+Shift+V", mac: "⌘V" },
   { id: "zoom-in", group: "terminal", title: () => t.zoomIn, pc: "Ctrl+=", mac: "⌘+" },
