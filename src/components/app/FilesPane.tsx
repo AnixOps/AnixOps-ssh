@@ -1,4 +1,5 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { bindFileDrop } from "@/lib/fileDrop";
 import {
   ArrowDown,
   ArrowUp,
@@ -388,23 +389,10 @@ export function FilesPane({
 
   // Files dropped from the system onto the pane are uploaded to the current folder.
   useEffect(() => {
-    if (!isTauri || !active || !handle) return;
-    const inside = (x: number, y: number) => {
-      const rect = paneRef.current?.getBoundingClientRect();
-      if (!rect) return false;
-      const scale = window.devicePixelRatio;
-      return x >= rect.left * scale && x <= rect.right * scale && y >= rect.top * scale && y <= rect.bottom * scale;
-    };
-    const unlisten = getCurrentWebview().onDragDropEvent((event) => {
-      const payload = event.payload;
-      if (payload.type === "over") setDragOver(inside(payload.position.x, payload.position.y));
-      else if (payload.type === "drop") {
-        setDragOver(false);
-        if (inside(payload.position.x, payload.position.y)) void uploadPaths(payload.paths);
-      } else setDragOver(false);
-    });
-    return () => void unlisten.then((stop) => stop());
-  }, [active, handle, uploadPaths]);
+    const pane = paneRef.current;
+    if (!isTauri || !active || !visible || !handle || !cwd || loading || !pane) return;
+    return bindFileDrop(pane, getCurrentWebview(), setDragOver, uploadPaths);
+  }, [active, visible, handle, cwd, loading, uploadPaths]);
 
   const patchEdit = useCallback((key: string, patch: Partial<EditingFile>) => {
     setEdits((current) => current.map((file) => (file.key === key ? { ...file, ...patch } : file)));
