@@ -11,6 +11,8 @@ export interface TerminalTarget {
   connected(): boolean;
   /** Gives the terminal the keyboard focus. */
   focus(): void;
+  /** Arms or disarms "alert when this command finishes" (iTerm2's Alert on next mark). */
+  setAlertNext?(on: boolean): void;
   /** What closing would interrupt: the running command (shell integration),
    *  "" for a full-screen program, null when the shell is idle or unknown. */
   busy(): string | null;

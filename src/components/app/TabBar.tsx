@@ -14,6 +14,8 @@ import { exitTitle } from "@/lib/terminalSession";
 import { appear } from "@/lib/motion";
 import type { Axis, PaneState } from "@/lib/panes";
 import { shortcutHint } from "@/lib/shortcutTable";
+import { strongest, type TabActivity } from "@/lib/tabStatus";
+import { terminalFor } from "@/lib/terminals";
 import { hostColor, type Host, type HostEnvironment } from "@/lib/backend";
 import { cn } from "@/lib/utils";
 
@@ -137,6 +139,16 @@ export function TabBar({
     ? [
         { key: "duplicate", label: t.duplicateTab, onSelect: () => onDuplicate(menu.key) },
         { key: "rename", label: t.renameTab, onSelect: () => setRenaming(menu.key) },
+        {
+          key: "alert-next",
+          label: t.tabAlertNext,
+          checked: Boolean(tabs[menuIndex]?.status.alertNext),
+          disabled: menuIndex < 0 || tabs[menuIndex].status.state !== "connected",
+          onSelect: () => {
+            const tab = tabs[menuIndex];
+            if (tab) terminalFor(tab.panes.focused)?.setAlertNext?.(!tab.status.alertNext);
+          },
+        },
         "separator",
         { key: "close", label: t.closeTab, shortcut: shortcutHint("close-tab"), onSelect: () => onClose(menu.key) },
         {
@@ -241,6 +253,7 @@ export function TabBar({
                     {tab.title}
                   </span>
                 )}
+                <TabStatusDot activity={tabActivity(tab)} />
                 {tab.status.bell && !active && (
                   <Bell className="size-3.5 shrink-0 text-warning" strokeWidth={1.5} aria-label={t.bell} />
                 )}
@@ -477,6 +490,34 @@ function BroadcastMenu({ tabKey }: { tabKey: string }) {
       disabled={total < 2 && scope === null}
       className={cn(BAR_LABEL_PAD, scope && "bg-warning-soft text-warning hover:bg-warning-soft hover:text-warning")}
       items={items}
+    />
+  );
+}
+
+/** What the tab shows as its status: the most urgent one among its panes. */
+export function tabActivity(tab: Tab): TabActivity | undefined {
+  return strongest([tab.status.activity, ...Object.values(tab.paneStatus).map((status) => status.activity)]);
+}
+
+/** The status dot of a tab (iTerm2's session status). Its shape differs as well
+ *  as its colour, and it has a tooltip and an accessible name with the words. */
+function TabStatusDot({ activity }: { activity: TabActivity | undefined }) {
+  if (!activity) return null;
+  const words = { running: t.statusRunning, waiting: t.statusWaiting, done: t.statusDone, error: t.statusError }[activity];
+  const label = t.tabStatusLabel.replace("{status}", words);
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      data-tab-status={activity}
+      className={cn(
+        "shrink-0",
+        activity === "running" && "size-2 animate-pulse rounded-full bg-(--accent) motion-reduce:animate-none",
+        activity === "waiting" && "size-2 rounded-full ring-2 ring-inset ring-(--warning)",
+        activity === "done" && "size-2 rounded-full bg-(--success)",
+        activity === "error" && "size-2 rotate-45 rounded-xs bg-(--danger)",
+      )}
     />
   );
 }
