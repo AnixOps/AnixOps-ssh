@@ -9,7 +9,8 @@
 //!      {"op":"close","id":"…"}
 //!      {"op":"request","seq":2,"kind":"sftp.list","payload":{…},"host":"e2e-target"}
 //!        (any daemon request; with `host`, its saved id goes in `host_id`,
-//!        or in `tunnel.host_id` for `tunnel.start`)
+//!        or in `tunnel.host_id` for `tunnel.start`. For `transfer.partial`
+//!        and `transfer.discard`, pass the desktop's {upload, remote, local}.)
 //! Out: {"op":"ready"}
 //!      {"op":"opened","seq":1,"id":"…"} or {"op":"error","seq":1,"message":"…"}
 //!      {"op":"data","id":"…","data":"…"}
@@ -136,6 +137,25 @@ mod bridge {
         .map_err(|error| error.to_string())?;
         saved.insert(key, connection.clone());
         Ok(connection)
+    }
+
+    fn host_request(host: &str, kind: &str, mut payload: Value) -> Result<Value, String> {
+        if matches!(kind, "transfer.partial" | "transfer.discard") {
+            let upload = payload["upload"].as_bool().ok_or("missing upload flag")?;
+            let remote = payload["remote"].as_str().ok_or("missing remote path")?;
+            return easysshd::link::partial_transfer_params(
+                host,
+                upload,
+                remote,
+                payload["local"].as_str(),
+            );
+        }
+        if payload["tunnel"].is_object() {
+            payload["tunnel"]["host_id"] = json!(host);
+        } else {
+            payload["host_id"] = json!(host);
+        }
+        Ok(payload)
     }
 
     static OUT: OnceLock<std::sync::mpsc::Sender<String>> = OnceLock::new();
@@ -289,6 +309,7 @@ mod bridge {
                 "close" => link.close_session(&text("id")),
                 "request" => {
                     let seq = message["seq"].clone();
+                    let kind = text("kind");
                     let mut payload = message["payload"].clone();
                     if let Some(host) = message["host"].as_str() {
                         match saved_connection(
@@ -298,21 +319,16 @@ mod bridge {
                             message["integration"] == true,
                         )
                         .await
+                        .and_then(|connection| host_request(&connection.id, &kind, payload))
                         {
-                            Ok(connection) => {
-                                if payload["tunnel"].is_object() {
-                                    payload["tunnel"]["host_id"] = json!(connection.id);
-                                } else {
-                                    payload["host_id"] = json!(connection.id);
-                                }
-                            }
+                            Ok(params) => payload = params,
                             Err(error) => {
                                 emit(json!({"op": "reply", "seq": seq, "error": error}));
                                 continue;
                             }
                         }
                     }
-                    let (link, kind) = (link.clone(), text("kind"));
+                    let link = link.clone();
                     tokio::spawn(async move {
                         match link.request(&kind, payload).await {
                             Ok(value) => emit(json!({"op": "reply", "seq": seq, "value": value})),

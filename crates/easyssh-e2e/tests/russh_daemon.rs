@@ -805,6 +805,7 @@ async fn no_matching_master(rig: &Rig, host: &Connection) {
 #[ignore = "needs the e2e OpenSSH containers; see e2e/README.md"]
 async fn openssh_master_browses_resumes_and_verifies_without_another_login() {
     use easyssh_engine::resume::{now_secs, Entry, Journal};
+    use easysshd::link::ExitReason;
 
     let (rig, hosts) = Rig::start(&[("proxycmd", "e2e-target-proxycmd")], None).await;
     let host = &hosts[0];
@@ -870,7 +871,9 @@ async fn openssh_master_browses_resumes_and_verifies_without_another_login() {
         top_remote: remote.clone(),
         updated: now_secs(),
     });
-    let query = json!({"host_id": host.id, "direction": "download", "remote_path": remote, "local_path": target});
+    // The desktop does not know which download name the journal reserved.
+    let query = easysshd::link::partial_transfer_params(&host.id, false, &remote, None).unwrap();
+    assert!(query.get("local_path").is_none());
     let partial = rig
         .link
         .request("transfer.partial", query.clone())
@@ -878,6 +881,21 @@ async fn openssh_master_browses_resumes_and_verifies_without_another_login() {
         .unwrap();
     assert_eq!(partial["found"], true, "{partial}");
     assert_eq!(partial["bytes"], prefix as u64);
+    assert_eq!(partial["local_path"], target.to_string_lossy().as_ref());
+    // Discarding a different download of the same remote file must
+    // leave this prefix and journal entry intact for the resume below.
+    let other = easysshd::link::partial_transfer_params(
+        &host.id,
+        false,
+        &remote,
+        Some("different-download"),
+    )
+    .unwrap();
+    assert_eq!(
+        rig.link.request("transfer.discard", other).await.unwrap()["removed"],
+        0
+    );
+    assert_eq!(std::fs::metadata(&part).unwrap().len(), prefix as u64);
     let download = enqueue_checked(&rig, host, "download", &target, &remote, true).await;
     assert!(rig
         .client
@@ -889,9 +907,18 @@ async fn openssh_master_browses_resumes_and_verifies_without_another_login() {
     assert!(std::fs::read(&target).unwrap() == data);
     assert!(!part.exists());
     assert_eq!(
-        rig.link.request("transfer.partial", query).await.unwrap()["found"],
+        rig.link
+            .request("transfer.partial", query.clone())
+            .await
+            .unwrap()["found"],
         false
     );
+
+    assert_eq!(
+        rig.link.request("transfer.discard", query).await.unwrap()["removed"],
+        0
+    );
+    assert!(std::fs::read(&target).unwrap() == data);
 
     let check = json!({"host_id": host.id, "local_path": target, "remote_path": remote});
     assert_eq!(
@@ -921,13 +948,64 @@ async fn openssh_master_browses_resumes_and_verifies_without_another_login() {
         )
         .await
         .unwrap();
+
+    // Hiding the Files pane keeps its browser id. Neither that idle browser
+    // nor the completed transfer may keep the shell's master alive.
+    let (send, mut exits) = tokio::sync::mpsc::channel(1);
+    let sink: SessionSink = Box::new(move |message| {
+        if let SessionMsg::Exit { code, reason } = message {
+            return send.try_send((code, reason)).is_ok();
+        }
+        true
+    });
+    rig.link.attach_session(&session, None, sink).await.unwrap();
+    rig.link.write_session(&session, "exit 0\r").unwrap();
+    assert_eq!(
+        within_for(
+            "natural OpenSSH exit with an idle browser",
+            Duration::from_secs(8),
+            exits.recv(),
+        )
+        .await,
+        Some((Some(0), ExitReason::Exit))
+    );
+
+    // Make an unintended separate login possible, so it would fail the test.
+    std::fs::rename(&parked, &rig.e2e.key).unwrap();
+    no_matching_master(&rig, host).await;
+    let refresh = json!({"sftp_id": id, "path": home});
+    within_for(
+        "refresh without a master",
+        Duration::from_secs(8),
+        rig.link.request("sftp.list", refresh.clone()),
+    )
+    .await
+    .expect_err("the old browser must not start its own login");
+
+    // An explicit refresh can use a new terminal on the same route.
+    let replacement = shell_says(&rig, host, "echo replacement-$((2+3))", "replacement-5").await;
+    std::fs::rename(&rig.e2e.key, &parked).unwrap();
+    let listed = rig
+        .link
+        .request("sftp.list", refresh.clone())
+        .await
+        .expect("refresh on the replacement master");
+    assert!(listed["entries"].is_array(), "{listed}");
+    assert_eq!(rig.connections().await["opened"], 0);
+    assert!(rig.client.asks.lock().unwrap().is_empty());
     rig.link
         .request("sftp.close", json!({"sftp_id": id}))
         .await
         .unwrap();
+    let error = rig
+        .link
+        .request("sftp.list", refresh)
+        .await
+        .expect_err("a closed browser cannot reattach");
+    assert_eq!(error.code, "unknown_sftp", "{error}");
     std::fs::rename(&parked, &rig.e2e.key).unwrap();
     rig.link
-        .request("session.close", json!({"session_id": session}))
+        .request("session.close", json!({"session_id": replacement}))
         .await
         .unwrap();
     no_matching_master(&rig, host).await;

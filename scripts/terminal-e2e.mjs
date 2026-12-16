@@ -256,29 +256,13 @@ function pageBridge({ downloads }) {
       return { id: started.transfer_id, local: localPath, remote: remotePath, queued: started.queued ?? false, resumable: true };
     },
     async partial(_host, upload, remote, local) {
-      const name = (path) => path.split("/").filter(Boolean).pop();
-      const found = await request(
-        "transfer.partial",
-        {
-          direction: upload ? "upload" : "download",
-          local_path: upload ? local : undefined,
-          remote_path: upload ? `${remote.replace(/\/$/, "")}/${name(local)}` : remote,
-        },
-        true,
-      );
+      // Match the Tauri arguments, including null for an unknown download
+      // destination. Rust constructs the daemon payload in both clients.
+      const found = await request("transfer.partial", { upload, remote, local: local ?? null }, true);
       return { found: found.found, files: found.files, bytes: found.bytes, size: found.size, localPath: found.local_path };
     },
     async discard(_host, upload, remote, local) {
-      const name = (path) => path.split("/").filter(Boolean).pop();
-      await request(
-        "transfer.discard",
-        {
-          direction: upload ? "upload" : "download",
-          local_path: upload ? local : undefined,
-          remote_path: upload ? `${remote.replace(/\/$/, "")}/${name(local)}` : remote,
-        },
-        true,
-      );
+      await request("transfer.discard", { upload, remote, local: local ?? null }, true);
     },
     async verify(_host, local, remote) {
       const r = await request("transfer.verify", { local_path: local, remote_path: remote }, true);

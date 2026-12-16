@@ -590,6 +590,40 @@ fn cli_success(verify: bool, mut send: impl FnMut(TransferEvent)) {
     send(TransferEvent::Done);
 }
 
+// A Linux system without an XDG Downloads directory saves to the home
+// directory. Never grant permission to write arbitrary files there: require
+// the exact host, remote and local target to be in the daemon's journal.
+fn recorded_home_target(path: &Path, home: Option<&Path>, reply: &serde_json::Value) -> bool {
+    home.is_some_and(|dir| path.parent() == Some(dir))
+        && reply["found"] == true
+        && reply["local_path"].as_str().map(Path::new) == Some(path)
+}
+
+async fn resume_target(
+    daemon: &DaemonState,
+    host: &str,
+    remote: &str,
+    path: &Path,
+) -> Result<bool, String> {
+    if let Some(downloads) = dirs::download_dir() {
+        return Ok(path.parent() == Some(downloads.as_path()));
+    }
+    let Some(link) = daemon.link() else {
+        return Ok(false);
+    };
+    let local = path.to_str().ok_or("invalid download path")?;
+    let params = easysshd::link::partial_transfer_params(host, false, remote, Some(local))?;
+    let reply = link
+        .request("transfer.partial", params)
+        .await
+        .map_err(|error| error.message)?;
+    Ok(recorded_home_target(
+        path,
+        dirs::home_dir().as_deref(),
+        &reply,
+    ))
+}
+
 /// Uploads `local` into the remote directory `remote`, or downloads the
 /// remote path `remote` into the user's Downloads folder (or, for a file
 /// opened for editing, into `local` in the editor cache).
@@ -627,9 +661,8 @@ pub async fn transfer_start(
         let target = match local {
             Some(path) => {
                 let path = PathBuf::from(path);
-                // A resumed download goes back to the file an earlier try
-                // chose in Downloads.
-                let resumed_here = resume && path.parent() == dirs::download_dir().as_deref();
+                let resumed_here =
+                    resume && resume_target(&daemon, &host_id, &remote, &path).await?;
                 if !resumed_here && !crate::edit::owns(&app, &path) {
                     return Err("the download target is not allowed".to_owned());
                 }
@@ -831,20 +864,6 @@ pub async fn transfer_start(
     })
 }
 
-/// The final remote path of a transfer: an upload names the file in the
-/// directory `remote`, a download is `remote` itself.
-fn final_remote(upload: bool, remote: &str, local: Option<&str>) -> Result<String, String> {
-    if !upload {
-        return Ok(remote.to_owned());
-    }
-    let name = Path::new(local.ok_or("no local file was given")?)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .ok_or("the local file name is not valid UTF-8")?
-        .to_owned();
-    Ok(sftp::join_remote(remote, &name))
-}
-
 /// Do partial files of an earlier try of this transfer exist? Reports
 /// `{found, files, bytes, size, localPath}`. Only structured SFTP can resume.
 #[tauri::command]
@@ -858,22 +877,18 @@ pub async fn transfer_partial(
     let Some(link) = daemon::files_link(&daemon, &host_id).await? else {
         return Ok(json!({ "found": false }));
     };
-    let remote = final_remote(upload, &remote, local.as_deref())?;
+    let params =
+        easysshd::link::partial_transfer_params(&host_id, upload, &remote, local.as_deref())?;
     let answer = link
-        .request(
-            "transfer.partial",
-            json!({
-                "host_id": host_id,
-                "direction": if upload { "upload" } else { "download" },
-                "local_path": if upload { local } else { None },
-                "remote_path": remote,
-            }),
-        )
+        .request("transfer.partial", params)
         .await
         .map_err(|error| error.message)?;
     let found = answer["found"]
         .as_bool()
         .ok_or("invalid transfer.partial response")?;
+    if found && !upload && answer["local_path"].as_str().is_none_or(str::is_empty) {
+        return Err("the previous download target is missing".to_owned());
+    }
     Ok(json!({
         "found": found,
         "files": answer["files"].as_u64().unwrap_or(0),
@@ -895,17 +910,15 @@ pub async fn transfer_discard(
     let Some(link) = daemon::files_link(&daemon, &host_id).await? else {
         return Err("The standalone sftp client cannot discard a partial transfer. Reconnect the terminal and try again.".to_owned());
     };
-    let remote = final_remote(upload, &remote, local.as_deref())?;
+    // Discovery may search every copy. Never discard all of them when
+    // the caller intended to restart or remove one download.
+    if local.as_deref().is_none_or(str::is_empty) {
+        return Err("no local path was given for this transfer".to_owned());
+    }
+    let params =
+        easysshd::link::partial_transfer_params(&host_id, upload, &remote, local.as_deref())?;
     let answer = link
-        .request(
-            "transfer.discard",
-            json!({
-                "host_id": host_id,
-                "direction": if upload { "upload" } else { "download" },
-                "local_path": if upload { local } else { None },
-                "remote_path": remote,
-            }),
-        )
+        .request("transfer.discard", params)
         .await
         .map_err(|error| error.message)?;
     answer["removed"]
@@ -1106,6 +1119,33 @@ mod tests {
         remove_partial, replay_early, safe_file_name, Gate, RemoteFileKind, Slot, TransferEvent,
         CLI_VERIFY_DETAIL,
     };
+
+    #[test]
+    fn a_download_in_the_home_fallback_requires_its_own_journal_entry() {
+        use super::recorded_home_target;
+        use std::path::Path;
+        let home = Some(Path::new("home"));
+        let path = Path::new("home/copy");
+        let found = serde_json::json!({"found": true, "local_path": "home/copy"});
+        assert!(recorded_home_target(path, home, &found));
+        assert!(!recorded_home_target(path, None, &found));
+        assert!(!recorded_home_target(
+            path,
+            Some(Path::new("other")),
+            &found
+        ));
+        assert!(!recorded_home_target(Path::new("home/other"), home, &found));
+        assert!(!recorded_home_target(
+            path,
+            home,
+            &serde_json::json!({"found": false})
+        ));
+        assert!(!recorded_home_target(
+            path,
+            home,
+            &serde_json::json!({"found": true})
+        ));
+    }
 
     #[test]
     fn the_standalone_client_never_restarts_a_resume_or_bypasses_a_proxy() {

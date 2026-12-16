@@ -141,6 +141,7 @@ pub struct Daemon {
     key_dir_root: PathBuf,
     askpass_helper: Option<PathBuf>,
     sessions: Mutex<HashMap<String, Arc<TermSession>>>,
+    master_browsers: Mutex<HashMap<String, Arc<file_route::MasterBrowser>>>,
     /// Encrypted session logs, in the data directory beside the database.
     logs: LogStore,
     clients: Clients,
@@ -337,6 +338,7 @@ impl Daemon {
                 .unwrap_or_else(crate::runtime::default_runtime_dir),
             askpass_helper: extras.askpass_helper.clone(),
             sessions: Mutex::new(HashMap::new()),
+            master_browsers: Mutex::new(HashMap::new()),
             logs,
             clients,
             askpass,
@@ -472,6 +474,9 @@ impl Daemon {
 
     /// Kill every running session (daemon shutdown).
     pub fn shutdown(&self) {
+        for (_, browser) in lock(&self.master_browsers).drain() {
+            browser.close();
+        }
         for session in lock(&self.sessions).values() {
             session.kill();
         }
@@ -1275,51 +1280,49 @@ impl Daemon {
                 let p: proto::SftpOpenParams = parse(payload)?;
                 let me = self.upgrade()?;
                 self.background(outbox, req_id, async move {
-                    let (sftp, lease) = me.file_route(&p.host_id).await?.open(&me.engine).await?;
-                    let (sftp_id, home) = me
-                        .engine
-                        .files
-                        .open_with(sftp, lease)
-                        .await
-                        .map_err(ssh_fail)?;
+                    let (sftp_id, home) = me.open_browser(&p.host_id).await?;
                     Ok(json!({"sftp_id": sftp_id, "home": home}))
                 })
             }
             "sftp.list" => {
                 let p: proto::SftpListParams = parse(payload)?;
-                let entry = self.sftp(&p.sftp_id)?;
+                let me = self.upgrade()?;
                 self.background(outbox, req_id, async move {
-                    entry.list(&p.path).await.map_err(ssh_fail)
+                    me.browser_list(&p.sftp_id, &p.path).await
                 })
             }
             "sftp.mkdir" => {
                 let p: proto::SftpMkdirParams = parse(payload)?;
-                let entry = self.sftp(&p.sftp_id)?;
+                let me = self.upgrade()?;
                 self.background(outbox, req_id, async move {
+                    let entry = me.browser_entry(&p.sftp_id).await?;
                     entry.mkdir(&p.path).await.map_err(ssh_fail)?;
                     Ok(Value::Null)
                 })
             }
             "sftp.remove" => {
                 let p: proto::SftpRemoveParams = parse(payload)?;
-                let entry = self.sftp(&p.sftp_id)?;
+                let me = self.upgrade()?;
                 self.background(outbox, req_id, async move {
+                    let entry = me.browser_entry(&p.sftp_id).await?;
                     entry.remove(&p.path, p.directory).await.map_err(ssh_fail)?;
                     Ok(Value::Null)
                 })
             }
             "sftp.rename" => {
                 let p: proto::SftpRenameParams = parse(payload)?;
-                let entry = self.sftp(&p.sftp_id)?;
+                let me = self.upgrade()?;
                 self.background(outbox, req_id, async move {
+                    let entry = me.browser_entry(&p.sftp_id).await?;
                     entry.rename(&p.from, &p.to).await.map_err(ssh_fail)?;
                     Ok(Value::Null)
                 })
             }
             "sftp.chmod" => {
                 let p: proto::SftpChmodParams = parse(payload)?;
-                let entry = self.sftp(&p.sftp_id)?;
+                let me = self.upgrade()?;
                 self.background(outbox, req_id, async move {
+                    let entry = me.browser_entry(&p.sftp_id).await?;
                     entry
                         .chmod(&p.path, p.mode as u32, p.recursive.unwrap_or(false))
                         .await
@@ -1329,6 +1332,10 @@ impl Daemon {
             }
             "sftp.close" => {
                 let p: proto::SftpCloseParams = parse(payload)?;
+                if let Some(browser) = lock(&self.master_browsers).remove(&p.sftp_id) {
+                    browser.close();
+                    return ok(Value::Null);
+                }
                 let me = self.upgrade()?;
                 self.background(outbox, req_id, async move {
                     me.engine.files.close(&p.sftp_id).await;
@@ -1337,22 +1344,25 @@ impl Daemon {
             }
             "transfer.start" => {
                 let p: proto::TransferStartParams = parse(payload)?;
-                let entry = self.sftp(&p.sftp_id)?;
-                let upload = serde_json::to_value(p.direction).ok() == Some(json!("upload"));
-                let id = self.engine.files.start_transfer_with(
-                    entry,
-                    upload,
-                    PathBuf::from(&p.local_path),
-                    p.remote_path.clone(),
-                    p.recursive.unwrap_or(false),
-                    engine::files::Options {
-                        expected: None,
-                        resume: p.resume.unwrap_or(false),
-                        verify: p.verify.unwrap_or(false),
-                    },
-                    self.broadcaster(),
-                );
-                ok(json!({"transfer_id": id}))
+                let me = self.upgrade()?;
+                self.background(outbox, req_id, async move {
+                    let entry = me.browser_entry(&p.sftp_id).await?;
+                    let upload = serde_json::to_value(p.direction).ok() == Some(json!("upload"));
+                    let id = me.engine.files.start_transfer_with(
+                        entry,
+                        upload,
+                        PathBuf::from(&p.local_path),
+                        p.remote_path.clone(),
+                        p.recursive.unwrap_or(false),
+                        engine::files::Options {
+                            expected: None,
+                            resume: p.resume.unwrap_or(false),
+                            verify: p.verify.unwrap_or(false),
+                        },
+                        me.broadcaster(),
+                    );
+                    Ok(json!({"transfer_id": id}))
+                })
             }
             "transfer.enqueue" => {
                 let p: proto::TransferEnqueueParams = parse(payload)?;
