@@ -1334,6 +1334,10 @@ export function TerminalView({
         >
           <Input
             ref={findInputRef}
+            // Focus on mount: the shortcut's requestAnimationFrame can run before
+            // the bar renders, and keys typed then would reach the shell.
+            autoFocus
+            onFocus={(event) => event.currentTarget.select()}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
