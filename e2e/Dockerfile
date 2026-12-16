@@ -1,6 +1,8 @@
 # TEST ONLY. An OpenSSH server with fixed accounts for the e2e tests.
 # The password below is public on purpose and protects nothing.
-FROM debian:bookworm-slim
+# Docker Official Images on ECR Public. CI runners can lose Docker Hub auth.
+ARG DOCKER_LIBRARY=public.ecr.aws/docker/library
+FROM ${DOCKER_LIBRARY}/debian:bookworm-slim
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends openssh-server openssh-client openssh-sftp-server socat procps zsh fish tmux htop vim less \
