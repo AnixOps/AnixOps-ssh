@@ -322,7 +322,7 @@ export function FilesPane({
             })
           ) {
             try {
-              await transferDiscard(hostId, upload, remote, local);
+              await transferDiscard(hostId, upload, remote, upload ? local : (partial.localPath ?? undefined));
             } catch (reason) {
               setActionError(String(reason));
               return;
@@ -1081,7 +1081,7 @@ export function FilesPane({
                   )
                 }
                 onDiscard={() => {
-                  void transferDiscard(hostId, item.request.upload, item.request.remote, item.request.local)
+                  void transferDiscard(hostId, item.request.upload, item.request.remote, item.local)
                     .then(() => setTransfers((current) => current.filter((other) => other.id !== item.id)))
                     .catch((reason) => setActionError(String(reason)));
                 }}

@@ -43,6 +43,43 @@ fn disconnected() -> LinkError {
     err("disconnected", "the EasySSH daemon connection was lost")
 }
 
+/// Shared payload for `transfer.partial` and `transfer.discard`. An upload
+/// names its source and destination file. Download discovery omits an unknown
+/// target (the schema rejects null). A known target narrows a lookup or
+/// discard to one local copy, even if the remote path was downloaded twice.
+pub fn partial_transfer_params(
+    host_id: &str,
+    upload: bool,
+    remote: &str,
+    local: Option<&str>,
+) -> Result<Value, String> {
+    let (direction, local_path, remote_path) = if upload {
+        let source = local.ok_or("no local file was given")?;
+        let name = Path::new(source)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or("the local file name is not valid UTF-8")?;
+        (
+            proto::TransferDirection::Upload,
+            Some(source.to_owned()),
+            easyssh_core::sftp::join_remote(remote, name),
+        )
+    } else {
+        (
+            proto::TransferDirection::Download,
+            local.map(str::to_owned),
+            remote.to_owned(),
+        )
+    };
+    serde_json::to_value(proto::TransferPartialParams {
+        host_id: host_id.to_owned(),
+        direction,
+        local_path,
+        remote_path,
+    })
+    .map_err(|error| error.to_string())
+}
+
 /// What a session sink receives.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SessionMsg {
@@ -755,6 +792,35 @@ async fn write_loop(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn partial_and_discard_use_the_same_valid_wire_shape() {
+        let download = partial_transfer_params("host", false, "/dir/a", None).unwrap();
+        assert_eq!(
+            download,
+            json!({ "host_id": "host", "direction": "download", "remote_path": "/dir/a" })
+        );
+        let selected = partial_transfer_params("host", false, "/dir/a", Some("copy")).unwrap();
+        assert_eq!(selected["local_path"], "copy");
+        let upload = partial_transfer_params("host", true, "/dir/", Some("src/数据.txt")).unwrap();
+        assert_eq!(
+            upload,
+            json!({
+                "host_id": "host", "direction": "upload",
+                "remote_path": "/dir/数据.txt", "local_path": "src/数据.txt"
+            })
+        );
+        let mut invalid = download.clone();
+        invalid["local_path"] = Value::Null;
+        for schema in ["TransferPartialParams", "TransferDiscardParams"] {
+            assert!(proto::validate(schema, &invalid).is_err());
+            proto::validate(schema, &download).unwrap();
+            proto::validate(schema, &upload).unwrap();
+            proto::validate(schema, &selected).unwrap();
+        }
+        assert!(partial_transfer_params("host", true, "/", None).is_err());
+        assert!(partial_transfer_params("host", true, "/", Some("")).is_err());
+    }
 
     #[test]
     fn login_questions_follow_only_the_open_that_asked_before_or_after_its_reply() {
