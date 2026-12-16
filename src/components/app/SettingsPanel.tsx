@@ -36,6 +36,7 @@ import { useTerminalScheme } from "@/lib/terminalTheme";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { ProductivitySettings } from "@/components/app/ProductivitySettings";
 import { SettingsFilter, SettingsPageTitle, SettingsRow, SettingsGroup } from "@/components/ui/settings";
 import { Segmented } from "@/components/ui/segmented";
 import { Switch } from "@/components/ui/switch";
@@ -272,6 +273,7 @@ export function SettingsPage({
                 />
               </SettingsRow>
             </SettingsGroup>
+            <ProductivitySettings current={current} update={update} />
             <SettingsGroup title={t.updatesTitle}>
               <UpdatesSection version={version} />
             </SettingsGroup>

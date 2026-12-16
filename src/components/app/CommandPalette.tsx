@@ -3,7 +3,10 @@ import {
   CornerDownLeft,
   Columns2,
   Download,
+  History,
   Keyboard,
+  NotebookPen,
+  SquarePen,
   Settings,
   FolderOpen,
   TextCursorInput,
@@ -110,6 +113,9 @@ export function CommandPalette({
   globalBroadcast,
   onNav,
   onShortcutList,
+  onPasteHistory,
+  onComposer,
+  onNotes,
 }: {
   hosts: Host[];
   activeKey: string | null;
@@ -133,6 +139,10 @@ export function CommandPalette({
   globalBroadcast: boolean;
   onNav: (nav: NavKey) => void;
   onShortcutList: () => void;
+  /** Set while a terminal is in front. */
+  onPasteHistory?: () => void;
+  onComposer?: () => void;
+  onNotes?: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
@@ -158,6 +168,9 @@ export function CommandPalette({
       ...(onToggleMonitor
         ? [{ id: "monitor", section: t.paletteActions, title: t.toggleMonitor, subtitle: "", icon: Activity, run: onToggleMonitor }]
         : []),
+      ...(onPasteHistory ? [{ id: "paste-history", section: t.paletteActions, title: t.pasteHistory, subtitle: shortcutHint("paste-history"), icon: History, run: onPasteHistory }] : []),
+      ...(onComposer ? [{ id: "composer", section: t.paletteActions, title: t.composer, subtitle: shortcutHint("composer"), icon: SquarePen, run: onComposer }] : []),
+      ...(onNotes ? [{ id: "session-notes", section: t.paletteActions, title: t.sessionNotes, subtitle: shortcutHint("session-notes"), icon: NotebookPen, run: onNotes }] : []),
       ...(paneCount > 0
         ? ([
             { id: "split-right", title: t.splitRight, icon: Columns2, hint: shortcutHint("split-right"), action: "split-right" },
@@ -260,6 +273,9 @@ export function CommandPalette({
     onPaneAction,
     onNav,
     onShortcutList,
+    onPasteHistory,
+    onComposer,
+    onNotes,
   ]);
 
   const normalized = query.trim().toLowerCase();

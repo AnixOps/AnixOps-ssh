@@ -803,6 +803,63 @@ check("复制粘贴", "multiline-paste", "多行粘贴：shell 开了括号粘�
   return "bash 括号粘贴：两行一起放进命令行，按回车才执行";
 });
 
+check("复制粘贴", "paste-history", "粘贴历史（iTerm2 Paste History）：Ctrl+Shift+Y（⌘⇧Y）列出最近粘贴的文字，搜索后回车再次粘贴", async (page) => {
+  await openHost(page);
+  await setClipboard(page, "echo ph-$((20+1))");
+  await page.keyboard.press(isMacRun ? "Meta+V" : "Control+Shift+V");
+  await waitScreen(page, /echo ph-\$/);
+  // Clear the command line, then bring the text back from the history.
+  await page.keyboard.press("Control+U");
+  await setClipboard(page, "echo other-$((1+1))");
+  await page.keyboard.press(isMacRun ? "Meta+V" : "Control+Shift+V");
+  await waitScreen(page, /echo other-\$/);
+  await page.keyboard.press("Control+U");
+  await page.keyboard.press(`${mod}+Shift+Y`);
+  const popup = page.getByRole("dialog", { name: "粘贴历史" });
+  await popup.waitFor();
+  const options = await popup.getByRole("option").allInnerTexts();
+  if (options.length < 2 || !/other-/.test(options[0]) || !options.some((text) => /ph-/.test(text))) throw new Error(`历史：${JSON.stringify(options)}`);
+  await page.keyboard.type("ph-");
+  await popup.getByRole("option").first().waitFor();
+  if ((await popup.getByRole("option").count()) !== 1) throw new Error("搜索没有缩小列表");
+  await page.keyboard.press("Enter");
+  await waitScreen(page, /echo ph-\$/);
+  // The popup fades out first; the keyboard is back in the terminal only once it is gone.
+  await popup.waitFor({ state: "detached" });
+  await page.waitForFunction(() => document.activeElement?.classList.contains("xterm-helper-textarea"));
+  await page.keyboard.press("Enter");
+  await waitScreen(page, /^ph-21$/m);
+  return "两次粘贴都在历史里，搜索 ph- 只剩一条，回车粘回并执行得到 ph-21";
+});
+
+check("复制粘贴", "composer", "命令编辑器（iTerm2 Composer）：多行输入，Ctrl+Enter（⌘↵）整段发送，Shift+Enter 换行，Esc 关闭回到终端", async (page) => {
+  await openHost(page);
+  await page.keyboard.press(`${mod}+Shift+M`);
+  const box = page.getByRole("textbox", { name: "命令编辑器" });
+  await box.waitFor();
+  await box.type("echo comp-one");
+  await page.keyboard.press("Shift+Enter");
+  await box.type("echo comp-$((1+1))");
+  if ((await box.inputValue()) !== "echo comp-one\necho comp-$((1+1))") throw new Error(`Shift+Enter 没有换行：${JSON.stringify(await box.inputValue())}`);
+  await page.keyboard.press(isMacRun ? "Meta+Enter" : "Control+Enter");
+  // A shell without bracketed paste asks before running several lines.
+  const ask = page.getByRole("alertdialog").or(page.getByRole("dialog", { name: /行/ }));
+  if (await ask.first().isVisible().catch(() => false)) await page.getByRole("button", { name: "发送", exact: true }).last().click();
+  await waitScreen(page, /^comp-one$/m);
+  await waitScreen(page, /^comp-2$/m);
+  if ((await box.inputValue()) !== "") throw new Error("发送后输入框没有清空");
+  // ↑ with an empty box brings the sent text back.
+  await page.keyboard.press("ArrowUp");
+  if (!(await box.inputValue()).includes("comp-one")) throw new Error("↑ 没有调出历史");
+  await page.keyboard.press("Escape");
+  await box.waitFor({ state: "detached" });
+  // The keyboard is back in the terminal a frame or two after the box has gone.
+  await page.waitForFunction(() => document.activeElement?.classList.contains("xterm-helper-textarea"));
+  await run(page, "echo back-in-terminal");
+  await waitScreen(page, /^back-in-terminal$/m);
+  return "两行一起发送并执行；Shift+Enter 换行；↑ 调出历史；Esc 关闭后键盘回终端";
+});
+
 check("复制粘贴", "osc52", "远端程序（tmux、vim、nvim）用 OSC 52 写本机剪贴板", async (page) => {
   await openHost(page);
   await setClipboard(page, "");
@@ -1536,6 +1593,35 @@ check("标签与分屏", "tab-drag", "拖动标签调整顺序", async (page) =>
   const after = await names();
   if (after[0] !== before[1]) throw new Error(`顺序 ${before.join(",")} → ${after.join(",")}`);
   return `${before.join(" | ")} → ${after.join(" | ")}`;
+});
+
+check("标签与分屏", "tab-groups", "标签页分组（iTerm2 3.7、Chrome）：Ctrl+单击选多个标签，右键“添加到新分组”，点分组名折叠（显示标签数），再点展开；折叠时当前标签不会被藏起来", async (page) => {
+  await openHost(page, "prod-web-01");
+  await openHost(page, "staging-api");
+  await openHost(page, "prod-db");
+  const tabs = page.getByRole("tab");
+  await tabs.nth(0).click();
+  await tabs.nth(1).click({ modifiers: ["Control"] });
+  await tabs.nth(1).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "添加到新分组" }).click();
+  await page.getByRole("textbox", { name: "分组名称" }).fill("Prod");
+  await page.keyboard.press("Enter");
+  const chip = page.locator("[data-group]").first();
+  await chip.waitFor();
+  if (!(await chip.getAttribute("aria-label")).includes("2 个标签页")) throw new Error(`分组：${await chip.getAttribute("aria-label")}`);
+  // Fold the group the tab in front is in: the front tab moves out, nothing active is hidden.
+  await tabs.nth(0).click();
+  await chip.click();
+  await page.waitForTimeout(300);
+  if ((await page.getByRole("tab").count()) !== 1) throw new Error("折叠后应只剩一个标签");
+  if ((await page.getByRole("tab", { selected: true }).count()) !== 1) throw new Error("当前标签被折叠藏起来了");
+  await chip.click();
+  if ((await page.getByRole("tab").count()) !== 3) throw new Error("展开后应有三个标签");
+  // Drag the loose tab onto the chip: it joins the group.
+  await page.getByRole("tab").nth(2).dragTo(chip);
+  await page.waitForTimeout(300);
+  if (!(await chip.getAttribute("aria-label")).includes("3 个标签页")) throw new Error("拖到分组名上没有加入分组");
+  return "分组、折叠（当前标签移出）、展开、拖入分组都正常";
 });
 
 check("标签与分屏", "tab-rename", "给标签改名：双击标签名或右键“重命名标签”（Windows Terminal、iTerm2、MobaXterm）", async (page) => {

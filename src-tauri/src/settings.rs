@@ -85,6 +85,12 @@ pub struct Settings {
     /// double-click or Enter connects, as in Termius and FinalShell).
     #[serde(default)]
     hosts_single_click: bool,
+    /// The hotkey window: a system-wide shortcut that shows or hides the app.
+    #[serde(default)]
+    hotkey_window_enabled: bool,
+    /// Its accelerator (`Ctrl+Backquote`, `Alt+Space`); empty until chosen.
+    #[serde(default)]
+    hotkey_window_shortcut: String,
 }
 
 /// A double-click on a file: open it in the editor (FinalShell, MobaXterm,
@@ -178,6 +184,24 @@ struct HostsBehaviour {
 
 const HOSTS_BEHAVIOUR: &str = "hosts_behaviour";
 
+/// The hotkey window (a system-wide shortcut that shows or hides the app).
+/// Under its own key, so settings written by older versions stay valid.
+#[derive(Serialize, Deserialize, Debug, Default, PartialEq)]
+#[serde(default)]
+struct HotkeyBehaviour {
+    enabled: bool,
+    shortcut: String,
+}
+
+const HOTKEY_BEHAVIOUR: &str = "hotkey_window";
+
+fn hotkey_behaviour() -> HotkeyBehaviour {
+    open_store()
+        .ok()
+        .and_then(|store| store.get_setting_as(HOTKEY_BEHAVIOUR).ok().flatten())
+        .unwrap_or_default()
+}
+
 fn hosts_behaviour() -> HostsBehaviour {
     open_store()
         .ok()
@@ -248,6 +272,7 @@ pub fn settings_get() -> Result<Settings, String> {
     let config = load_config()?;
     let behaviour = terminal_behaviour();
     let files = files_behaviour();
+    let hotkey = hotkey_behaviour();
     Ok(Settings {
         theme: config.theme,
         locale: config.locale,
@@ -278,6 +303,8 @@ pub fn settings_get() -> Result<Settings, String> {
         files_double_click: files.double_click,
         files_verify_transfers: files.verify_transfers,
         hosts_single_click: hosts_behaviour().single_click,
+        hotkey_window_enabled: hotkey.enabled,
+        hotkey_window_shortcut: hotkey.shortcut,
     })
 }
 
@@ -294,6 +321,9 @@ pub fn settings_save(settings: Settings) -> Result<(), String> {
     }
     if settings.terminal_font_family.len() > 200 {
         return Err("the font family is too long".to_owned());
+    }
+    if settings.hotkey_window_shortcut.len() > 64 {
+        return Err("the hotkey window shortcut is too long".to_owned());
     }
     // Only these settings are written, so a host saved by the daemon in the
     // meantime is not touched.
@@ -356,6 +386,15 @@ pub fn settings_save(settings: Settings) -> Result<(), String> {
     if hosts != hosts_behaviour() {
         store
             .set_setting_as(HOSTS_BEHAVIOUR, &hosts)
+            .map_err(stored)?;
+    }
+    let hotkey = HotkeyBehaviour {
+        enabled: settings.hotkey_window_enabled,
+        shortcut: settings.hotkey_window_shortcut.trim().to_owned(),
+    };
+    if hotkey != hotkey_behaviour() {
+        store
+            .set_setting_as(HOTKEY_BEHAVIOUR, &hotkey)
             .map_err(stored)?;
     }
     let mut telemetry = load_config()?.telemetry;

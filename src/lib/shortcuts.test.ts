@@ -32,6 +32,16 @@ describe("shortcuts on Windows and Linux", () => {
     expect(pc({ key: "ArrowUp" })).toBe("focus-up");
   });
 
+  it("opens paste history, the composer and notes with Ctrl+Shift+Y / M / L, never plain Ctrl or Ctrl+Alt", () => {
+    expect(pc({ key: "Y" })).toBe("paste-history");
+    expect(pc({ key: "M" })).toBe("composer");
+    expect(pc({ key: "L", code: "KeyL" })).toBe("session-notes");
+    for (const letter of ["y", "m", "l"]) {
+      expect(resolveShortcut(key({ key: letter, ctrlKey: true }), false)).toBeNull();
+      expect(pc({ key: letter.toUpperCase(), altKey: true })).toBeNull();
+    }
+  });
+
   it("enters copy mode with Ctrl+Shift+X, never with plain Ctrl+X", () => {
     expect(pc({ key: "X" })).toBe("copy-mode");
     expect(pc({ key: "x", code: "KeyX" })).toBe("copy-mode");
@@ -90,6 +100,14 @@ describe("shortcuts on macOS", () => {
   it("toggles the toolbelt with Cmd+Shift+J", () => {
     expect(mac({ key: "J", shiftKey: true })).toBe("toggle-toolbelt");
     expect(mac({ key: "j" })).toBeNull();
+  });
+
+  it("opens paste history, the composer and notes with Cmd+Shift+Y / M / L, leaving plain Cmd+M (minimise) and Cmd+L alone", () => {
+    expect(mac({ key: "Y", shiftKey: true })).toBe("paste-history");
+    expect(mac({ key: "M", shiftKey: true })).toBe("composer");
+    expect(mac({ key: "L", shiftKey: true })).toBe("session-notes");
+    for (const letter of ["y", "m", "l"]) expect(mac({ key: letter })).toBeNull();
+    expect(mac({ key: "M", shiftKey: true, altKey: true })).toBeNull();
   });
 
   it("enters copy mode with Cmd+Shift+C; Cmd+X stays the system's", () => {

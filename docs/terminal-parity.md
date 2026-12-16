@@ -35,6 +35,8 @@ OpenSSH 服务器、真实的会话守护进程和内置 SSH 引擎、应用自�
 | 复制粘贴 | `ctrl-c-copies-selection` | Windows Terminal：有选中时 Ctrl+C 复制，没有时是 ^C | ❌ Ctrl+C 一律发 ^C，选中的文字复制不了 | 🔧 新设置"Ctrl+C 复制、Ctrl+V 粘贴"，Windows 默认开、Linux 默认关、macOS 不显示 |
 | 复制粘贴 | `ctrl-v-pastes` | Windows Terminal：Ctrl+V 粘贴 | ❌ Ctrl+V 发 ^V | 🔧 同上 |
 | 复制粘贴 | `multiline-paste` | shell 开括号粘贴时多行不执行，否则先确认 | ✅ | ✅ |
+| 复制粘贴 | `paste-history` | 粘贴历史（iTerm2 Paste History）：最近粘贴或复制的文字，搜索后再次粘贴 | ❌ 没有 | 🔧 Ctrl+Shift+Y（⌘⇧Y）；最近 30 条，只在内存里（设置里可选保存在本机），密码提示处和超过 64 KiB 的不记录；多行仍先确认 |
+| 复制粘贴 | `composer` | 命令编辑器（iTerm2 Composer）：多行输入，整段发送 | ❌ 没有 | 🔧 Ctrl+Shift+M（⌘⇧M）；Ctrl/⌘+Enter 发送（括号粘贴整段，否则逐行），Shift+Enter 换行，↑ 调历史；广播开启时发到所有窗格并先确认 |
 | 复制粘贴 | `osc52` | tmux/vim 用 OSC 52 写本机剪贴板 | ✅ | ✅ |
 | 复制粘贴 | `right-click-menu` | 右键是应用菜单，不是浏览器菜单 | ✅（#109） | ✅ 复制、粘贴、全选、查找、清屏 |
 | 选择 | `triple-click-line` | 三击选整行 | ✅ | ✅ |

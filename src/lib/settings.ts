@@ -58,6 +58,10 @@ export interface Settings {
   /** The SSH engine for hosts that follow the global setting: the built-in
    * engine unless OpenSSH was chosen (an advanced option kept for compatibility). */
   sshEngine: SshEngine;
+  /** The hotkey window: a system-wide shortcut that shows or hides the app (desktop only). */
+  hotkeyWindowEnabled: boolean;
+  /** Its accelerator ("Ctrl+Backquote", "Alt+Space"); empty until chosen. */
+  hotkeyWindowShortcut: string;
   /** null until the first-run question has been answered. */
   crashReports: boolean | null;
   usageStats: boolean;
@@ -91,6 +95,8 @@ let current: Settings = {
   filesVerifyTransfers: false,
   hostsSingleClick: false,
   sshEngine: "russh",
+  hotkeyWindowEnabled: false,
+  hotkeyWindowShortcut: "",
   crashReports: null,
   usageStats: false,
 };

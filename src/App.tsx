@@ -31,6 +31,13 @@ import { SnippetsPanel } from "@/components/app/SnippetsPanel";
 import { TeamVaults } from "@/components/app/TeamVaults";
 import { TabBar, type Tab } from "@/components/app/TabBar";
 import { PaneArea } from "@/components/app/PaneArea";
+import { Composer } from "@/components/app/Composer";
+import { NotesPanel } from "@/components/app/NotesPanel";
+import { PasteHistory } from "@/components/app/PasteHistory";
+import { useTabGroups } from "@/components/app/useTabGroups";
+import { startHotkeyWindow } from "@/lib/hotkeyWindow";
+import { closePasteHistory, openPasteHistory, productivityState, pruneComposers, setComposer, setNotesOpen, toggleComposer, toggleNotes, useProductivity } from "@/lib/productivityUi";
+import { parseGroups } from "@/lib/tabGroups";
 import type { SessionStatus } from "@/components/app/TerminalView";
 import { ShortcutList } from "@/components/app/ShortcutList";
 import { ConfirmProvider } from "@/components/ui/confirm";
@@ -213,6 +220,8 @@ export function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [activeKey, setActiveKey] = useState<string | null>(null);
+  const tabGroups = useTabGroups(tabs, setTabs, activeKey, setActiveKey);
+  const productivity = useProductivity();
   // undefined: closed; null: a new host.
   const [editing, setEditing] = useState<Host | null | undefined>(undefined);
   /** A new host being created starts as a serial port. */
@@ -250,6 +259,8 @@ export function App() {
     checkSsh();
   }, [checkSsh]);
   const searchRef = useRef<HTMLInputElement>(null);
+  // The hotkey window (Settings → General) brings the app forward: the terminal gets the keyboard.
+  useEffect(() => startHotkeyWindow(() => focusTerminal(activePaneRef.current)), []);
   // Side panes give way before the terminal gets too narrow (workspaceFit.ts).
   const workspaceRef = useRef<HTMLDivElement>(null);
   const workspaceWidth = useElementWidth(workspaceRef);
@@ -398,18 +409,6 @@ export function App() {
   const renameTab = useCallback((key: string, title: string) => {
     setTabs((current) => current.map((tab) => (tab.key === key ? { ...tab, title } : tab)));
   }, []);
-  const moveTab = useCallback((from: string, to: string) => {
-    setTabs((current) => {
-      const source = current.findIndex((tab) => tab.key === from);
-      const target = current.findIndex((tab) => tab.key === to);
-      if (source < 0 || target < 0) return current;
-      const next = [...current];
-      const [moved] = next.splice(source, 1);
-      next.splice(target, 0, moved);
-      return next;
-    });
-  }, []);
-
   const startSerialHost = useCallback(() => {
     setNav("hosts");
     setNewSerial(true);
@@ -426,7 +425,8 @@ export function App() {
     if (isTauri) setWindowLabel(getCurrentWindow().label);
     Promise.all([loadHosts(), listSessions()])
       .then(([hosts, live]) => {
-        const plan = planRestore(loadLayout(), live);
+        const saved = loadLayout();
+        const plan = planRestore(saved, live);
         if (plan.tabs.length === 0) return;
         const byId = new Map(hosts.hosts.map((host) => [host.id, host]));
         const restoredTabs = plan.tabs.map((planned) => {
@@ -447,11 +447,13 @@ export function App() {
           tab.restored = Object.fromEntries(
             Object.entries(sessions).filter((entry): entry is [string, string] => entry[1] !== null),
           );
+          tab.groupId = planned.group ?? null;
           tab.filesOpen = planned.filesOpen && planned.hostId !== null;
           tab.filesMounted = tab.filesOpen;
           return tab;
         });
         // Keep tabs the user opened while this was loading.
+        tabGroups.setGroups(parseGroups(saved?.groups));
         setTabs((current) => [...restoredTabs, ...current]);
         setActiveKey((current) => current ?? restoredTabs[plan.active ?? 0].key);
       })
@@ -466,11 +468,13 @@ export function App() {
     if (!ready) return;
     saveLayout({
       version: 1,
+      ...(tabGroups.groups.length > 0 ? { groups: tabGroups.groups } : {}),
       active: Math.max(0, tabs.findIndex((tab) => tab.key === activeKey)),
       tabs: tabs.map((tab) => {
         const order = leaves(tab.panes.tree);
         return {
           hostId: tab.hostId,
+          ...(tab.groupId ? { group: tab.groupId } : {}),
           filesOpen: tab.filesOpen,
           tree: serialize(tab.panes.tree, (id) => sessionIds.current.get(id) ?? tab.restored[id] ?? null),
           focused: Math.max(0, order.indexOf(tab.panes.focused)),
@@ -479,7 +483,7 @@ export function App() {
       }),
     });
   };
-  useEffect(() => persistRef.current(), [tabs, activeKey, ready]);
+  useEffect(() => persistRef.current(), [tabs, activeKey, ready, tabGroups.groups]);
   const onSession = useCallback((paneId: string, sessionId: string) => {
     sessionIds.current.set(paneId, sessionId);
     persistRef.current();
@@ -552,6 +556,36 @@ export function App() {
       void confirmClose(panesOf(keys)).then((ok) => ok && latestClose.current.dropTabs(keys, keep));
     },
     [panesOf],
+  );
+
+  // Closing a whole tab group: asks first when something still runs in it (closeGuard).
+  const dropMany = useCallback(
+    (keys: string[]) => {
+      const closing = new Set(keys);
+      for (const tab of tabs) {
+        if (!closing.has(tab.key)) continue;
+        for (const pane of leaves(tab.panes.tree)) {
+          terminalFor(pane)?.close();
+          sessionIds.current.delete(pane);
+        }
+      }
+      const remaining = tabs.filter((tab) => !closing.has(tab.key));
+      setTabs(remaining);
+      if (activeKey === null || closing.has(activeKey)) {
+        const first = tabs.findIndex((tab) => closing.has(tab.key));
+        setActiveKey(remaining[Math.min(Math.max(first, 0), remaining.length - 1)]?.key ?? null);
+      }
+    },
+    [tabs, activeKey],
+  );
+  const latestDropMany = useRef(dropMany);
+  latestDropMany.current = dropMany;
+  const closeGroup = useCallback(
+    (id: string) => {
+      const keys = tabGroups.keysOf(id);
+      void confirmClose(panesOf(keys)).then((ok) => ok && latestDropMany.current(keys));
+    },
+    [panesOf, tabGroups],
   );
 
   // Stable so terminals do not restart their sessions when the app re-renders.
@@ -744,6 +778,19 @@ export function App() {
     [activeTab, splitActive, closePane, updatePanes],
   );
 
+  // The composer docks under the tab's terminal; closing it gives the keyboard back to the terminal.
+  const toggleComposerFor = useCallback((tab: Tab) => {
+    const open = productivityState().composers.has(tab.key);
+    toggleComposer(tab.key);
+    if (open) focusTerminal(tab.panes.focused);
+  }, []);
+  useEffect(() => pruneComposers(tabs.map((tab) => tab.key)), [tabs]);
+  // A tab's notes open over its terminal, whichever tab was in front.
+  const openNotesFor = useCallback((key: string) => {
+    setActiveKey(key);
+    setNotesOpen(true);
+  }, []);
+
   const focusSearch = useCallback(() => {
     setNav("hosts");
     window.requestAnimationFrame(() => searchRef.current?.focus());
@@ -766,9 +813,11 @@ export function App() {
       else if (shortcut === "find" && !here) focusSearch();
       else if (shortcut === "find") return;
       else if ((shortcut === "next-tab" || shortcut === "prev-tab") && tabs.length > 1 && activeKey) {
-        const index = tabs.findIndex((tab) => tab.key === activeKey);
+        // Tabs folded into a group are skipped; picking one from the bar unfolds it.
+        const shown = tabGroups.visible();
+        const index = shown.indexOf(activeKey);
         const step = shortcut === "next-tab" ? 1 : -1;
-        setActiveKey(tabs[(index + step + tabs.length) % tabs.length].key);
+        if (shown.length > 1 && index >= 0) setActiveKey(shown[(index + step + shown.length) % shown.length]);
       } else if (shortcut === "toggle-sidebar") {
         if (focusMode) setFocusMode(false);
         else toggleSidebar();
@@ -778,6 +827,9 @@ export function App() {
       else if (shortcut === "close-tab" && activeTab) closePane(activeTab.key, activeTab.panes.focused);
       else if (shortcut === "toggle-files") toggleFiles();
       else if (shortcut === "toggle-toolbelt") toggleToolbelt();
+      else if (shortcut === "paste-history" && activeTab) openPasteHistory();
+      else if (shortcut === "composer" && activeTab) toggleComposerFor(activeTab);
+      else if (shortcut === "session-notes" && activeTab) toggleNotes();
       else if (shortcut === "split-right") paneAction("split-right");
       else if (shortcut === "split-down") paneAction("split-down");
       else if (shortcut === "toggle-broadcast") paneAction("toggle-broadcast-tab");
@@ -795,7 +847,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [activeKey, activeTab, closePane, focusMode, focusSearch, openLocal, paneAction, setFocusMode, setNav, tabs, toggleFiles, toggleToolbelt, toggleSidebar, updatePanes]);
+  }, [activeKey, activeTab, closePane, focusMode, focusSearch, openLocal, paneAction, setFocusMode, setNav, tabGroups, tabs, toggleComposerFor, toggleFiles, toggleToolbelt, toggleSidebar, updatePanes]);
 
   return (
     <MotionConfig reducedMotion="user">
@@ -896,7 +948,7 @@ export function App() {
               onClose={closeTab}
               onCloseMany={closeTabs}
               onDuplicate={duplicateTab}
-              onMove={moveTab}
+              onMove={tabGroups.move}
               onRename={renameTab}
               onNew={openLocal}
               serialHosts={serialHosts(snapshot.hosts)}
@@ -908,6 +960,16 @@ export function App() {
               onToggleToolbelt={toggleToolbelt}
               onSplit={splitActive}
               onExitFocus={focused ? () => setFocusMode(false) : undefined}
+              groups={tabGroups.groups}
+              onCreateGroup={tabGroups.create}
+              onAddToGroup={tabGroups.addTo}
+              onRemoveFromGroup={tabGroups.removeFrom}
+              onMoveToGroup={tabGroups.moveToGroup}
+              onToggleGroup={tabGroups.toggle}
+              onEditGroup={tabGroups.edit}
+              onUngroup={tabGroups.ungroup}
+              onCloseGroup={closeGroup}
+              onNotes={openNotesFor}
             />
           )}
           {loadError && (
@@ -932,7 +994,7 @@ export function App() {
               onStop={() => setBroadcastScope(activeTab.key, null)}
             />
           )}
-          <div ref={workspaceRef} className="min-h-0 flex-1">
+          <div ref={workspaceRef} className="relative min-h-0 flex-1">
             {tabs.map((tab) => {
               const host = monitorHost(tab.hostId);
               const fit = fitWorkspace({
@@ -952,6 +1014,8 @@ export function App() {
                     onClose={() => setMonitorOpen(tab.key, false)}
                   />
                 )}
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                <div className="flex min-h-0 min-w-0 flex-1">
                 <PaneArea
                   tabKey={tab.key}
                   hostId={tab.hostId}
@@ -970,6 +1034,20 @@ export function App() {
                   onStatus={updateStatus}
                   onSession={onSession}
                 />
+                </div>
+                {productivity.composers.has(tab.key) && (
+                  <Composer
+                    tabKey={tab.key}
+                    paneId={tab.panes.focused}
+                    hostName={tab.title}
+                    environment={tab.hostId ? environments.get(tab.hostId) ?? null : null}
+                    onClose={() => {
+                      setComposer(tab.key, false);
+                      focusTerminal(tab.panes.focused);
+                    }}
+                  />
+                )}
+                </div>
                 {tab.toolbeltOpen && (
                   <Toolbelt
                     paneKey={tab.panes.focused}
@@ -992,6 +1070,17 @@ export function App() {
               </div>
               );
             })}
+            {activeTab && productivity.notes && (
+              <NotesPanel
+                noteId={activeTab.hostId ?? "local"}
+                hostName={activeTab.title}
+                boundsRef={workspaceRef}
+                onClose={() => {
+                  setNotesOpen(false);
+                  focusTerminal(activeTab.panes.focused);
+                }}
+              />
+            )}
             {!activeTab && <EmptyWorkspace
                 onOpenLocal={openLocal}
                 onNewHost={() => {
@@ -1064,6 +1153,23 @@ export function App() {
           globalBroadcast={broadcast.global}
           onNav={setNav}
           onShortcutList={() => setShortcutsOpen(true)}
+          onPasteHistory={activeTab ? openPasteHistory : undefined}
+          onComposer={activeTab ? () => toggleComposerFor(activeTab) : undefined}
+          onNotes={activeTab ? toggleNotes : undefined}
+        />
+      )}
+      </AnimatePresence>
+      <AnimatePresence>
+      {productivity.pasteHistory && (
+        <PasteHistory
+          onClose={() => {
+            closePasteHistory();
+            focusTerminal(activePane);
+          }}
+          onPaste={(text) => {
+            terminalFor(activePane)?.pasteChecked?.(text);
+            focusTerminal(activePane);
+          }}
         />
       )}
       </AnimatePresence>
