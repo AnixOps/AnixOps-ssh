@@ -69,7 +69,7 @@ const scenes = [
   { name: "tmux-panes", query: "", size: { width: 860, height: 520 }, open: ["prod-web-01"], type: ["tmux -CC"], wait: 800, tmuxTabs: 2, tmuxSplit: true, type2: ["ls"] },
   { name: "tmux-gateway", query: "", size: { width: 860, height: 520 }, open: ["prod-web-01"], type: ["tmux -CC"], wait: 1500, tab: "prod-web-01", tmuxTabs: 2 },
   // The app's own right-click menus (never the web view's), at the narrowest window.
-  { name: "menu-terminal", query: "", size: { width: 860, height: 520 }, open: ["prod-web-01"], type: ["ls"], rightClick: { css: ".xterm-screen", at: { x: 0.95, y: 0.7 } } },
+  { name: "menu-terminal", query: "", size: { width: 860, height: 520 }, open: ["prod-web-01"], type: ["ls"], waitText: "deploy.sh", waitTextEn: "deploy.sh", rightClick: { css: ".xterm-screen", at: { x: 0.95, y: 0.7 } } },
   { name: "menu-tab", query: "", size: { width: 860, height: 520 }, open: ["prod-db", "staging-api"], rightClick: { role: "tab", name: "prod-db" } },
   // Command marks, timestamps and the toolbelt. `integration=1` makes the preview's shell report prompts,
   // exit codes and folders like the integration script; `make` takes a moment and fails.
