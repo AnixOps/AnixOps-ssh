@@ -61,6 +61,22 @@ const scenes = [
   { name: "settings-files", query: "", nav: "设置", section: "files" },
   { name: "settings-connections", query: "", nav: "设置", section: "connections", scrollEnd: true },
   { name: "settings-security", query: "", nav: "设置", section: "security" },
+  // Triggers and alerts: the page, the rule dialog (a send-text rule that names a password prompt is refused), the tab status dots.
+  { name: "settings-triggers", query: "", nav: "设置", section: "triggers" },
+  { name: "settings-triggers-end", query: "", nav: "设置", section: "triggers", scrollEnd: true },
+  { name: "trigger-editor", query: "", nav: "设置", section: "triggers", clicks: [{ name: "添加规则" }] },
+  {
+    name: "trigger-editor-send",
+    query: "",
+    nav: "设置",
+    section: "triggers",
+    clicks: [{ name: "添加规则" }],
+    selects: [{ label: "动作", value: "sendText" }],
+    fills: [{ placeholder: "\\berror\\b", value: "Password:" }],
+  },
+  { name: "trigger-highlight", query: "", open: ["prod-web-01"], type: ["build"] },
+  { name: "tab-status", query: "", open: ["prod-db", "staging-api", "prod-web-01", "home-nas"], openType: { "prod-db": "osc 6973 status=running", "staging-api": "osc 6973 status=waiting", "prod-web-01": "osc 6973 status=error", "home-nas": "osc 6973 status=done" } },
+  { name: "host-triggers", query: "", clicks: [{ name: "更多", exact: false }, { name: "编辑主机|保存到主机列表", role: "menuitem", regex: true }], advanced: true, click: "编辑本主机的规则" },
   // MCP: off (the default), then on with a client that connected, and the token shown.
   { name: "settings-mcp-off", query: "", nav: "设置", section: "mcp" },
   { name: "settings-mcp", query: "mcp=on", nav: "设置", section: "mcp", waitText: "正在监听", waitTextEn: "Listening on" },
