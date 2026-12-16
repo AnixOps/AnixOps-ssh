@@ -331,6 +331,7 @@ mod bridge {
 
     fn forward(id: &str, message: SessionMsg) {
         match message {
+            SessionMsg::Prompted => emit(json!({"op": "prompted", "id": id})),
             SessionMsg::Data { data, .. } => emit(json!({"op": "data", "id": id, "data": data})),
             SessionMsg::Exit { code, reason } => emit(json!({
                 "op": "exit",

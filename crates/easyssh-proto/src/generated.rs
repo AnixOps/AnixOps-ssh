@@ -1831,6 +1831,12 @@ pub struct SessionOutputEvent {
     pub seq: ::std::option::Option<u64>,
     pub session_id: ::std::string::String,
 }
+///Event `session.prompted`. Only the caller of this session.open must stop automatic retries.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct SessionPromptedEvent {
+    pub request_id: ::std::string::String,
+}
 ///Rust: domain::SessionRecord. `hidden` has serde(default).
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]

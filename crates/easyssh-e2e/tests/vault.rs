@@ -42,7 +42,7 @@ fn text(seen: &Seen) -> String {
         .iter()
         .filter_map(|message| match message {
             SessionMsg::Data { data, .. } => Some(data.as_str()),
-            SessionMsg::Exit { .. } => None,
+            SessionMsg::Prompted | SessionMsg::Exit { .. } => None,
         })
         .collect()
 }

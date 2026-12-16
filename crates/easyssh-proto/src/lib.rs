@@ -225,6 +225,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
 /// The event set: `(kind, payload schema)`.
 pub const EVENTS: &[(&str, &str)] = &[
     ("session.output", "SessionOutputEvent"),
+    ("session.prompted", "SessionPromptedEvent"),
     ("session.exit", "SessionExitEvent"),
     ("askpass.prompt", "AskpassPromptEvent"),
     ("askpass.resolved", "AskpassResolvedEvent"),

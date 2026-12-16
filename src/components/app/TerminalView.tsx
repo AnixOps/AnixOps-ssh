@@ -21,8 +21,6 @@ import {
   copyText,
   isVaultLocked,
   loadHosts,
-  onAskpass,
-  onHostKey,
   openFiles,
   openExternal,
   openSession,
@@ -39,6 +37,7 @@ import {
   decideRetry,
   nextRetry,
   nudgeRetry,
+  reconnectOutput,
   retryNow,
   secondsLeft,
   type RetryPlan,
@@ -842,7 +841,7 @@ export function TerminalView({
     // Keep session: the tmux/screen name stays with this view across reconnects.
     const keepSlot = hostId ? claimSlot(hostId) : null;
     let connectedAt: number | undefined;
-    let prompted = false;
+    let generation = 0;
     let closing = false;
     let plan: RetryPlan | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -859,7 +858,7 @@ export function TerminalView({
         runStart(true);
       }, Math.max(0, next.dueAt - Date.now()));
     };
-    const onEnded = (end: SessionEnd & { error?: string }) => {
+    const onEnded = (end: SessionEnd & { error?: string }, prompted: boolean) => {
       const decision = decideRetry(end, {
         enabled: settings().terminalAutoReconnect && !closing,
         remote: hostId !== null,
@@ -882,10 +881,6 @@ export function TerminalView({
         setAutoRetry("gaveup");
       }
     };
-    const unprompted = [
-      onAskpass(() => (prompted = true)),
-      onHostKey(() => (prompted = true)),
-    ];
     const onOnline = () => {
       if (plan && timer !== undefined) schedule(nudgeRetry(Date.now()));
     };
@@ -903,6 +898,8 @@ export function TerminalView({
     // Only the first start may reattach; "Reconnect" opens a fresh session.
     let reattach = sessionId;
     const start = () => {
+      const mine = ++generation;
+      const current = () => !disposed && !closing && mine === generation;
       metaRef.current = {};
       setLoginUser(null);
       report({ state: "connecting" });
@@ -912,7 +909,16 @@ export function TerminalView({
       let connected = false;
       let exited = false;
       connectedAt = undefined;
-      prompted = false;
+      let prompted = false;
+      const kept = hostId && !reattach ? hostKeepSession(hostId) : "off";
+      const attach = kept === "tmux-cc" && tmuxDetached ? "off" : kept;
+      const feed = (data: string) => {
+        if (tmuxLink && gatewayLive) tmuxLink.gateway.feed(data);
+        else transfer.feed(data);
+      };
+      const reconnect = everConnected && hostId && !reattach
+        ? reconnectOutput((confirmed) => terminal.write("\r\n" + reconnectDivider(new Date(), attach, confirmed)), feed)
+        : null;
       const up = () => {
         connected = true;
         everConnected = true;
@@ -924,26 +930,33 @@ export function TerminalView({
       // The end of this session's output, read once it exits.
       let tail = "";
       const onEvent = (event: SessionEvent) => {
-        if (disposed) return;
+        if (!current()) return;
+        if (event.kind === "prompted") {
+          // Only this open's channel can mark it. An open rejection may
+          // reach the web view before its final channel notification.
+          prompted = true;
+          if (exited && timer !== undefined) cancelAutoRef.current();
+          return;
+        }
+        if (exited) return;
         if (event.kind === "data") {
           tail = (tail + event.data).slice(-512);
-          if (tmuxLink && gatewayLive) tmuxLink.gateway.feed(event.data);
-          else transfer.feed(event.data);
+          if (reconnect) reconnect.data(event.data);
+          else feed(event.data);
           if (!connected) {
             up();
             report({ state: "connected", engine });
           }
         } else if (event.kind === "reconnecting") {
-          if (!exited) report({ state: "reconnecting" });
+          report({ state: "reconnecting" });
         } else if (event.kind === "resumed") {
-          if (!exited) {
-            up();
-            report({ state: "connected", engine });
-            // The view may have been resized while the link was down.
-            sessionRef.current?.resize(terminal.cols, terminal.rows);
-          }
+          up();
+          report({ state: "connected", engine });
+          // The view may have been resized while the link was down.
+          sessionRef.current?.resize(terminal.cols, terminal.rows);
         } else {
           exited = true;
+          reconnect?.ended();
           tmuxLink?.gateway.reset();
           transfer.cancel();
           sessionRef.current = null;
@@ -951,12 +964,11 @@ export function TerminalView({
           // as debian" note is the whole output before the exit.
           setLoginUser(requestedLoginUser(tail));
           report({ state: "exited", code: event.code, reason: event.reason, signal: event.signal });
-          onEnded({ code: event.code, reason: event.reason, signal: event.signal });
+          onEnded({ code: event.code, reason: event.reason, signal: event.signal }, prompted);
         }
       };
       const attaching = reattach;
       reattach = undefined;
-      const kept = hostId ? hostKeepSession(hostId) : "off";
       // The size the session is opened with; the view may change it before the session is up.
       const openedCols = terminal.cols;
       const openedRows = terminal.rows;
@@ -965,12 +977,13 @@ export function TerminalView({
         : openSession(hostId, terminal.cols, terminal.rows, onEvent)
       )
         .then((session) => {
-          if (disposed) {
+          if (!current()) {
             // A session nobody ever saw is closed. A live one is left alone:
             // the next view's own attach replaces this one's.
             if (!attaching) session.close();
           } else if (!exited) {
             sessionRef.current = session;
+            reconnect?.opened(session.engine);
             onSession?.(tabKey, session.id);
             // A resize while the session was still opening had nobody to go to
             // (the sidebar folding away on connect is one): catch up, or the shell
@@ -978,8 +991,8 @@ export function TerminalView({
             if (!attaching && (terminal.cols !== openedCols || terminal.rows !== openedRows)) session.resize(terminal.cols, terminal.rows);
             // Enter the multiplexer on a fresh shell (a reattached one is
             // already there). Typed once per shell, never replayed input.
-            if (!attaching && kept !== "off" && keepSlot && !(kept === "tmux-cc" && tmuxDetached)) {
-              session.write(attachCommand(kept, keepSessionName(keepSlot.slot)));
+            if (attach !== "off" && keepSlot) {
+              session.write(attachCommand(attach, keepSessionName(keepSlot.slot)));
             }
             if (session.engine) {
               engine = { engine: session.engine, reason: session.engineReason ?? null };
@@ -996,11 +1009,12 @@ export function TerminalView({
           }
         })
         .catch((reason) => {
+          if (!current() || exited) return;
+          exited = true;
+          reconnect?.ended();
           if (isVaultLocked(reason)) requestVaultUnlock();
-          if (!disposed) {
-            report({ state: "exited", code: null, error: String(reason) });
-            onEnded({ code: null, error: String(reason) });
-          }
+          report({ state: "exited", code: null, error: String(reason) });
+          onEnded({ code: null, error: String(reason) }, prompted);
         });
     };
     const unregister = registerTerminal(tabKey, {
@@ -1067,10 +1081,8 @@ export function TerminalView({
       // Undo modes the old session left on (alternate screen, mouse
       // reporting, bracketed paste) before the new one starts.
       output.flush();
-      terminal.write(TERMINAL_RESET + "\r\n");
-      // After a shell that was up, say that this is a new one (local only,
-      // never sent to the host).
-      if (everConnected && hostId) terminal.write(reconnectDivider(new Date(), hostKeepSession(hostId)));
+      // A failed automatic attempt should not add another blank line.
+      terminal.write(TERMINAL_RESET + (everConnected && hostId ? "" : "\r\n"));
       start();
       terminal.focus();
     };
@@ -1109,7 +1121,6 @@ export function TerminalView({
       transfer.cancel();
       transfer.bind(null);
       stopTimer();
-      for (const stop of unprompted) stop();
       window.removeEventListener("online", onOnline);
       document.removeEventListener("visibilitychange", onVisible);
       cancelAutoRef.current = () => {};

@@ -152,6 +152,8 @@ export interface HostsSnapshot {
 }
 
 export type SessionEvent =
+  /** A question for this login only. May precede the open reply. */
+  | { kind: "prompted" }
   | { kind: "data"; data: string }
   /** `reason` and `signal` are missing from older backends; see terminalSession.ts. */
   | { kind: "exit"; code: number | null; reason?: ExitReason; signal?: string }

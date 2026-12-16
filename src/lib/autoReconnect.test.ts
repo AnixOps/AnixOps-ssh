@@ -9,6 +9,7 @@ import {
   decideRetry,
   nextRetry,
   nudgeRetry,
+  reconnectOutput,
   retryNow,
   secondsLeft,
   type EndContext,
@@ -21,6 +22,50 @@ vi.hoisted(() => {
 });
 
 const ctx: EndContext = { enabled: true, remote: true, wasConnected: true, prompted: false };
+
+describe("reconnect output", () => {
+  const attempt = (history: string[]) => reconnectOutput(
+    (confirmed) => history.push(confirmed ? "connected" : "attempt"),
+    (data) => history.push(data),
+  );
+
+  it("leaves nothing behind on failed opens and puts one divider before early data", () => {
+    const history: string[] = [];
+    for (let i = 0; i < 3; i++) attempt(history).ended();
+    const success = attempt(history);
+    success.data("early");
+    expect(history).toEqual([]);
+    success.opened("russh");
+    success.data("late");
+    success.ended();
+    expect(history).toEqual(["connected", "early", "late"]);
+  });
+
+  it("does not call a PTY launch or an early error a successful login", () => {
+    const history: string[] = [];
+    const pty = attempt(history);
+    pty.opened("openssh");
+    pty.data("password:");
+    pty.ended();
+    const rejected = attempt(history);
+    rejected.data("error");
+    rejected.ended();
+    rejected.opened("russh");
+    expect(history).toEqual(["attempt", "password:", "attempt", "error"]);
+  });
+
+  it("streams very large early output without waiting or printing a second divider", () => {
+    const history: string[] = [];
+    const large = "x".repeat(64 * 1024);
+    const open = attempt(history);
+    open.data(large);
+    open.data("!");
+    expect(history).toEqual(["attempt", large, "!"]);
+    open.opened("russh");
+    open.data("ok");
+    expect(history).toEqual(["attempt", large, "!", "ok"]);
+  });
+});
 
 describe("backoffDelay", () => {
   it("doubles from one second and stops at the cap", () => {
@@ -132,6 +177,7 @@ describe("decideRetry", () => {
 
   it("falls back to the manual prompt when credentials were asked for", () => {
     expect(decideRetry({ code: null, reason: "disconnected" }, { ...ctx, prompted: true })).toEqual({ retry: false, why: "prompted" });
+    expect(decideRetry({ code: null, error: "connection timed out" }, { ...ctx, prompted: true })).toEqual({ retry: false, why: "prompted" });
   });
 
   it("respects the setting and local shells", () => {

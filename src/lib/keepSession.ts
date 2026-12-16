@@ -70,11 +70,11 @@ export function attachCommand(kind: Exclude<KeepSession, "off">, name: string): 
   return ` command -v ${tool} >/dev/null 2>&1 && ${run} || echo '${notice}'\r`;
 }
 
-/** The line written into the terminal when a new connection replaces a lost
- *  one: dim, local time, and whether the old programs are still running. */
-export function reconnectDivider(now: Date, kept: KeepSession): string {
+/** We can confirm the new shell, never the fate of the previous programs
+ *  or whether tmux will attach, create a session or be unavailable. */
+export function reconnectDivider(now: Date, kept: KeepSession, confirmed: boolean): string {
   const time = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-  const text = (kept === "off" ? t.reconnectDividerNew : t.reconnectDividerKept)
+  const text = (!confirmed ? t.reconnectDividerAttempt : kept === "off" ? t.reconnectDividerNew : t.reconnectDividerKept)
     .replace("{time}", time)
     .replace("{tool}", kept === "tmux-cc" ? "tmux" : kept);
   return `\x1b[2m${text}\x1b[0m\r\n`;

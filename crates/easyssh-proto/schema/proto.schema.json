@@ -1914,6 +1914,19 @@
       "additionalProperties": false,
       "description": "Event `session.output` payload. Sent to every client attached to the session, first as replay of the buffered scrollback (from the requested offset), then live."
     },
+    "SessionPromptedEvent": {
+      "type": "object",
+      "properties": {
+        "request_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "request_id"
+      ],
+      "additionalProperties": false,
+      "description": "Event `session.prompted`. Only the caller of this session.open must stop automatic retries."
+    },
     "SessionExitEvent": {
       "type": "object",
       "properties": {

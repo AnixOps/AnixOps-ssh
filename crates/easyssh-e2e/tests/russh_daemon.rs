@@ -235,7 +235,7 @@ fn text(seen: &Seen) -> String {
         .iter()
         .filter_map(|message| match message {
             SessionMsg::Data { data, .. } => Some(data.as_str()),
-            SessionMsg::Exit { .. } => None,
+            SessionMsg::Prompted | SessionMsg::Exit { .. } => None,
         })
         .collect()
 }
@@ -281,6 +281,7 @@ async fn terminal_files_and_tunnel_share_one_connection() {
     .expect("session.open");
     assert_eq!(opened.engine.as_deref(), Some("russh"));
     assert!(opened.engine_reason.is_some());
+    assert!(seen.lock().unwrap().contains(&SessionMsg::Prompted));
     rig.link
         .write_session(&opened.session_id, "echo shared-$((20+22))\r")
         .unwrap();

@@ -46,6 +46,8 @@ fn disconnected() -> LinkError {
 /// What a session sink receives.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SessionMsg {
+    /// A decision is needed for this login. May precede the open reply.
+    Prompted,
     /// Output text starting at stream offset `seq`.
     Data { seq: u64, data: String },
     Exit {
@@ -230,10 +232,15 @@ struct Pending {
     install: Option<(Option<String>, SessionSink)>,
 }
 
+struct ActiveSink {
+    request_id: String,
+    send: SessionSink,
+}
+
 struct Inner {
     tx: mpsc::UnboundedSender<Value>,
     pending: Mutex<HashMap<String, Pending>>,
-    sinks: Mutex<HashMap<String, SessionSink>>,
+    sinks: Mutex<HashMap<String, ActiveSink>>,
     alive: Arc<AtomicBool>,
     askpass_endpoint: OnceLock<String>,
     handler: Arc<dyn LinkHandler>,
@@ -254,7 +261,7 @@ impl Inner {
         lock(&self.pending).clear();
         let sinks: Vec<_> = lock(&self.sinks).drain().collect();
         for (_, mut sink) in sinks {
-            sink(SessionMsg::Exit {
+            (sink.send)(SessionMsg::Exit {
                 code: None,
                 reason: ExitReason::Disconnected,
             });
@@ -294,7 +301,13 @@ impl Inner {
         if let (Ok(ok), Some((sid, sink))) = (&result, pending.install) {
             let sid = sid.or_else(|| ok["session_id"].as_str().map(str::to_owned));
             if let Some(sid) = sid {
-                lock(&self.sinks).insert(sid, sink);
+                lock(&self.sinks).insert(
+                    sid,
+                    ActiveSink {
+                        request_id: id.to_owned(),
+                        send: sink,
+                    },
+                );
             }
         }
         let _ = pending.reply.send(result);
@@ -302,6 +315,26 @@ impl Inner {
 
     fn route_event(&self, kind: &Value, payload: &Value) {
         match kind.as_str() {
+            Some("session.prompted") => {
+                let Some(id) = payload["request_id"].as_str() else {
+                    return;
+                };
+                // Built-in SSH asks before session.open replies. OpenSSH
+                // may ask after its child process has already started.
+                if let Some((_, sink)) = lock(&self.pending)
+                    .get_mut(id)
+                    .and_then(|entry| entry.install.as_mut())
+                {
+                    sink(SessionMsg::Prompted);
+                    return;
+                }
+                if let Some(sink) = lock(&self.sinks)
+                    .values_mut()
+                    .find(|entry| entry.request_id == id)
+                {
+                    (sink.send)(SessionMsg::Prompted);
+                }
+            }
             Some("session.output") => {
                 let Some(sid) = payload["session_id"].as_str() else {
                     return;
@@ -312,7 +345,7 @@ impl Inner {
                         seq: payload["seq"].as_u64().unwrap_or(0),
                         data: payload["data"].as_str().unwrap_or_default().to_owned(),
                     };
-                    if !sink(msg) {
+                    if !(sink.send)(msg) {
                         sinks.remove(sid);
                     }
                 }
@@ -322,7 +355,7 @@ impl Inner {
                     return;
                 };
                 if let Some(mut sink) = lock(&self.sinks).remove(sid) {
-                    sink(SessionMsg::Exit {
+                    (sink.send)(SessionMsg::Exit {
                         code: payload["code"].as_u64().map(|c| c as u32),
                         reason: ExitReason::from_payload(payload),
                     });
@@ -721,8 +754,47 @@ async fn write_loop(
 
 #[cfg(test)]
 mod tests {
-    use super::ExitReason;
-    use serde_json::json;
+    use super::*;
+
+    #[test]
+    fn login_questions_follow_only_the_open_that_asked_before_or_after_its_reply() {
+        struct NoDialogs;
+        impl LinkHandler for NoDialogs {
+            fn askpass_prompt(&self, _: AskpassPrompt) {}
+        }
+        let link = Inner {
+            tx: mpsc::unbounded_channel().0,
+            pending: Mutex::default(),
+            sinks: Mutex::default(),
+            alive: Arc::new(AtomicBool::new(true)),
+            askpass_endpoint: OnceLock::new(),
+            handler: Arc::new(NoDialogs),
+            daemon_version: OnceLock::new(),
+            draining: AtomicBool::new(false),
+        };
+        let (sent, mut received) = mpsc::unbounded_channel();
+        for id in ["a", "b"] {
+            let notify = sent.clone();
+            let sink: SessionSink = Box::new(move |msg| notify.send((id, msg)).is_ok());
+            lock(&link.pending).insert(
+                id.into(),
+                Pending {
+                    reply: oneshot::channel().0,
+                    install: Some((None, sink)),
+                },
+            );
+        }
+        let prompt =
+            |id| link.route(json!({"seq":1,"kind":"session.prompted","payload":{"request_id":id}}));
+        prompt("b");
+        assert_eq!(received.try_recv().unwrap(), ("b", SessionMsg::Prompted));
+        link.route(json!({"id":"a","ok":{"session_id":"first"}}));
+        link.route(json!({"id":"b","error":{"code":"cancelled","message":"cancelled"}}));
+        prompt("b");
+        prompt("a");
+        assert_eq!(received.try_recv().unwrap(), ("a", SessionMsg::Prompted));
+        assert!(received.try_recv().is_err());
+    }
 
     #[test]
     fn reads_why_a_session_ended() {
