@@ -47,8 +47,11 @@ async fn request(port: u16, method: &str, headers: &[(&str, &str)], body: &str) 
         head.push_str(&format!("{name}: {value}\r\n"));
     }
     head.push_str("\r\n");
+    // An early rejection (401, 403) can close the socket before a second
+    // write. Send these small test requests together so macOS does not
+    // reset a connection with an unread body. Still require a complete reply.
+    head.push_str(body);
     stream.write_all(head.as_bytes()).await.unwrap();
-    stream.write_all(body.as_bytes()).await.unwrap();
     let mut raw = Vec::new();
     stream.read_to_end(&mut raw).await.unwrap();
     let text = String::from_utf8_lossy(&raw).into_owned();
