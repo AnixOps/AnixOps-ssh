@@ -298,8 +298,9 @@ impl<B: Backend> Server<B> {
                     json!({
                         "supportedVersions": supported_versions(),
                         "capabilities": {"tools": {"listChanged": false}},
-                        "serverInfo": self.server_info(),
                         "instructions": INSTRUCTIONS,
+                        "ttlMs": 60_000,
+                        "cacheScope": "public",
                     }),
                 ),
             ),
@@ -843,7 +844,11 @@ mod tests {
         let versions = discover["result"]["supportedVersions"].as_array().unwrap();
         assert!(versions.contains(&json!("2026-07-28")) && versions.contains(&json!("2025-11-25")));
         assert_eq!(discover["result"]["resultType"], "complete");
-        assert_eq!(discover["result"]["serverInfo"]["version"], "9.9.9");
+        assert_eq!(
+            discover["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]["version"],
+            "9.9.9"
+        );
+        assert_eq!(discover["result"]["cacheScope"], "public");
 
         let list = send(&s, stateless("tools/list", json!({}))).await;
         assert_eq!(list["result"]["resultType"], "complete");
