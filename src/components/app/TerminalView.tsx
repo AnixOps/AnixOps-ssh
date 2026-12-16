@@ -906,6 +906,7 @@ export function TerminalView({
       // A session reattached after a reload replays old output, which may hold
       // half of a control mode stream: only a session started now is a gateway.
       const gatewayLive = reattach === undefined;
+      let opened = false;
       let connected = false;
       let exited = false;
       connectedAt = undefined;
@@ -943,7 +944,8 @@ export function TerminalView({
           tail = (tail + event.data).slice(-512);
           if (reconnect) reconnect.data(event.data);
           else feed(event.data);
-          if (!connected) {
+          // Output (including a startup error) can arrive before open settles.
+          if (opened && !connected && tail) {
             up();
             report({ state: "connected", engine });
           }
@@ -982,6 +984,7 @@ export function TerminalView({
             // the next view's own attach replaces this one's.
             if (!attaching) session.close();
           } else if (!exited) {
+            opened = true;
             sessionRef.current = session;
             reconnect?.opened(session.engine);
             onSession?.(tabKey, session.id);
@@ -994,17 +997,15 @@ export function TerminalView({
             if (attach !== "off" && keepSlot) {
               session.write(attachCommand(attach, keepSessionName(keepSlot.slot)));
             }
-            if (session.engine) {
-              engine = { engine: session.engine, reason: session.engineReason ?? null };
-              if (connected) report({ state: "connected", engine });
-            }
+            if (session.engine) engine = { engine: session.engine, reason: session.engineReason ?? null };
             if (attaching) {
               // The replay was produced for whatever size the session had.
               session.resize(terminal.cols, terminal.rows);
-              if (!connected) {
-                up();
-                report({ state: "connected", engine });
-              }
+            }
+            // Built-in SSH confirms a shell. A launched PTY also needs output.
+            if (!connected && (attaching || session.engine === "russh" || tail)) {
+              up();
+              report({ state: "connected", engine });
             }
           }
         })
@@ -1082,9 +1083,13 @@ export function TerminalView({
       // reporting, bracketed paste) before the new one starts.
       output.flush();
       // A failed automatic attempt should not add another blank line.
-      terminal.write(TERMINAL_RESET + (everConnected && hostId ? "" : "\r\n"));
+      terminal.write(TERMINAL_RESET + (everConnected && hostId ? "" : "\r\n"), () => {
+        // xterm parses writes in order. Clear the old shell's state after
+        // its last OSC reports and before the new session's first output.
+        if (!disposed) integration.resetSession();
+      });
       start();
-      terminal.focus();
+      if (!auto && activeRef.current) terminal.focus();
     };
     startRef.current = () => runStart(false);
     const paneLink = tmuxPane ? linkPane({ key: tabKey, terminal, fit, container }) : null;

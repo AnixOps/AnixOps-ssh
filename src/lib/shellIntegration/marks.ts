@@ -125,6 +125,12 @@ export class PromptMarks<M extends MarkerLike = MarkerLike> {
     return true;
   }
 
+  /** A new shell cannot finish the previous prompt or report its result. */
+  resetSession(): void {
+    const last = this.marks.at(-1);
+    if (last && (last.status === "prompt" || last.status === "running")) this.remove(last);
+  }
+
   /** Forgets marks whose line scrolled out of the buffer. */
   prune(): void {
     for (const mark of [...this.marks]) if (mark.marker.isDisposed || mark.marker.line < 0) this.remove(mark);

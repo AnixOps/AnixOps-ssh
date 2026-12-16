@@ -56,6 +56,25 @@ function setup(rows = 24, scrollback = 1000) {
 const idOf = (handle: ShellIntegrationHandle, command: string) => handle.list().find((entry) => entry.command === command)?.id as number;
 
 describe("attachShellIntegration with the real parser", () => {
+  it("starts a new shell without the old directory, running command or input mode", async () => {
+    const { handle, source, write, run } = setup();
+    await write(osc("R;bash"));
+    await run("pwd", ["/srv/app"], 0);
+    await write(osc("A") + "$ " + osc("B") + "job\r\n" + osc("C;job"));
+    expect(handle.running()).toBe("job");
+    expect(handle.cwd()).toBe("/srv/app");
+    const changed = vi.fn();
+    source.onChange(changed);
+    handle.resetSession();
+    expect(changed).toHaveBeenCalledOnce();
+    expect(handle.integrated()).toBe(false);
+    expect(handle.cwd()).toBeUndefined();
+    expect(handle.running()).toBeNull();
+    expect(handle.list().map((entry) => entry.command)).toEqual(["pwd"]);
+    source.feed("new");
+    expect(source.line()).toBe("new");
+  });
+
   it("records each command with its exit code, folder and times", async () => {
     const { handle, run, write } = setup();
     await write(osc("R;bash"));
