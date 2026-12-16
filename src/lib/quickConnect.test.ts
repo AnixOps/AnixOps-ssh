@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Host } from "@/lib/backend";
-import { adhocId, findSavedHost, formatTarget, parseAdhocId, parseTarget } from "@/lib/quickConnect";
+import { adhocId, findSavedHost, formatTarget, parseAdhocId, parseTarget, resolveQuickConnect, savedFirst } from "@/lib/quickConnect";
 
 const t = (user: string | null, host: string, port = 22) => expect.objectContaining({ user, host, port });
 
@@ -99,5 +99,49 @@ describe("findSavedHost", () => {
     expect(findSavedHost(hosts, { user: "other", host: "10.0.0.5", port: 2222 })).toBeUndefined();
     expect(findSavedHost(hosts, { user: null, host: "10.0.0.5", port: 22 })).toBeUndefined();
     expect(findSavedHost(hosts, { user: null, host: "DB.example", port: 22 })?.id).toBe("db");
+  });
+});
+
+describe("sidebar and palette destinations", () => {
+  const prod = host("prod-web-01", "10.0.1.11", "deploy");
+  const other = host("other", "10.0.1.110", "deploy");
+  const hosts = [other, prod];
+
+  it.each(["ssh deploy@10.0.1.11", "ssh://deploy@10.0.1.11:22/", "ssh -l deploy -p22 10.0.1.11"])(
+    "recognizes a saved host even if no row contains the literal query %s",
+    (query) => {
+      const result = resolveQuickConnect(hosts, query);
+      expect(result).toEqual({ saved: [prod], quick: null, needsChoice: false });
+      expect(savedFirst(result.saved, [])).toEqual([prod]);
+    },
+  );
+
+  it("puts the exact destination above a prefix match once and preserves the rest", () => {
+    const { saved } = resolveQuickConnect(hosts, "10.0.1.11");
+    expect(savedFirst(saved, hosts)).toEqual([prod, other]);
+    expect(hosts[0]).toBe(other);
+  });
+
+  it("asks which account or configuration to use and never guesses a duplicate", () => {
+    const admin = host("admin", "10.0.1.11", "root");
+    const duplicate = host("via-bastion", "10.0.1.11", "deploy");
+    expect(resolveQuickConnect([prod, admin], "ssh 10.0.1.11")).toEqual({ saved: [prod, admin], quick: null, needsChoice: true });
+    expect(resolveQuickConnect([prod, admin], "root@10.0.1.11").saved).toEqual([admin]);
+    expect(resolveQuickConnect([prod, duplicate], "deploy@10.0.1.11").needsChoice).toBe(true);
+    expect(findSavedHost([prod, duplicate], { host: "10.0.1.11", user: "deploy", port: 22 })).toBeUndefined();
+  });
+
+  it("matches an alias by its SSH name, independent of the host's display name", () => {
+    const renamed = host("Office gateway", "", null);
+    renamed.fields.alias = "bastion";
+    expect(resolveQuickConnect([renamed], "ssh bastion").saved).toEqual([renamed]);
+    expect(resolveQuickConnect([renamed], "guest@bastion").quick?.user).toBe("guest");
+  });
+
+  it("allows temporary addresses on an empty list and keeps plain words as lower-priority searches", () => {
+    expect(resolveQuickConnect([], "user@example.com").quick).toMatchObject({ explicit: true, user: "user", host: "example.com" });
+    expect(resolveQuickConnect(hosts, "prod").quick?.explicit).toBe(false);
+    expect(resolveQuickConnect(hosts, "生产环境").quick).toBeNull();
+    expect(resolveQuickConnect(hosts, "ssh -o Bad 10.0.1.11").quick).toBeNull();
   });
 });

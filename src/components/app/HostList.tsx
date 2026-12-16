@@ -9,7 +9,7 @@ import { EnvBadge } from "@/components/app/EnvBadge";
 import { environmentMatches } from "@/lib/environment";
 import { hostColor, isTauri, type Group, type Host } from "@/lib/backend";
 import { t } from "@/lib/i18n";
-import { findSavedHost, formatTarget, parseTarget, type Target } from "@/lib/quickConnect";
+import { formatTarget, resolveQuickConnect, savedFirst, type Target } from "@/lib/quickConnect";
 import { shortcutHint } from "@/lib/shortcutTable";
 import { isMac } from "@/lib/shortcuts";
 import { onSettings, settings } from "@/lib/settings";
@@ -79,25 +79,21 @@ export function HostList({
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
 
   const normalized = query.trim().toLowerCase();
-  const matches = useMemo(
-    () =>
-      hosts.filter(
-        (host) =>
-          host.name.toLowerCase().includes(normalized) ||
-          host.target.toLowerCase().includes(normalized) ||
-          host.tags.some((tag) => tag.toLowerCase().includes(normalized)) ||
-          environmentMatches(host.environment, normalized),
-      ),
-    [hosts, normalized],
-  );
+  const { matches, quick, needsChoice } = useMemo(() => {
+    const { saved, quick, needsChoice } = resolveQuickConnect(hosts, query);
+    const matches = normalized
+      ? hosts.filter(
+          (host) =>
+            host.name.toLowerCase().includes(normalized) ||
+            host.target.toLowerCase().includes(normalized) ||
+            host.tags.some((tag) => tag.toLowerCase().includes(normalized)) ||
+            environmentMatches(host.environment, normalized),
+        )
+      : [];
+    return { matches: savedFirst(saved, matches), quick, needsChoice };
+  }, [hosts, normalized, query]);
+  const quickTarget = onQuickConnect && quick?.explicit ? quick : null;
   const sections = useMemo(() => buildSections(hosts, groups), [hosts, groups]);
-  // An address typed in the search field connects directly (Termius,
-  // MobaXterm, Tabby); a saved host that is the same one shows instead.
-  const quickTarget = useMemo(() => {
-    if (!onQuickConnect) return null;
-    const target = parseTarget(query);
-    return target?.explicit && !findSavedHost(hosts, target) ? target : null;
-  }, [hosts, query, onQuickConnect]);
 
   const toggle = (id: string) =>
     setCollapsed((current) => {
@@ -199,9 +195,13 @@ export function HostList({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
               if (event.key === "Escape" && query) {
                 event.stopPropagation();
                 setQuery("");
+              } else if (event.key === "ArrowDown" || (event.key === "Enter" && needsChoice)) {
+                event.preventDefault();
+                listRef.current?.querySelector<HTMLElement>("[data-host-row]")?.focus();
               } else if (event.key === "Enter" && normalized) {
                 // Enter connects: the typed address, else the first match.
                 event.preventDefault();
@@ -209,13 +209,11 @@ export function HostList({
                 else if (matches[0]) onOpen(matches[0]);
                 else return;
                 setQuery("");
-              } else if (event.key === "ArrowDown") {
-                event.preventDefault();
-                document.querySelector<HTMLElement>("[data-host-row]")?.focus();
               }
             }}
-            placeholder={t.searchHosts}
+            placeholder={t.searchHostsPlaceholder}
             aria-label={t.searchHosts}
+            aria-describedby={needsChoice ? "host-search-choice" : undefined}
             className="pl-9"
           />
         </div>
@@ -233,31 +231,24 @@ export function HostList({
       </div>
 
       <div ref={listRef} className="flex-1 overflow-y-auto px-2 pb-3" onKeyDown={moveRow}>
-        {hosts.length === 0 ? (
+        {hosts.length === 0 && !normalized ? (
           <div className="px-3 pt-10 text-center">
             <Server className="mx-auto mb-3 size-12 text-label-3" strokeWidth={1.5} />
             <p className="text-callout font-medium text-label-1">{t.noHosts}</p>
             <p className="mt-1 text-callout text-label-2">{t.noHostsHint}</p>
-            <div className="mt-4 flex items-center justify-center gap-2">
-              {/* Secondary: the window's one primary action is the same
-                  "新建主机" on the empty workspace beside this list (A1). */}
-              <Button variant="secondary" size="sm" onClick={() => onEdit(null)}>
-                <Plus />
-                {t.newHost}
-              </Button>
-              <Button variant="secondary" size="sm" onClick={onImport}>
-                <Download />
-                {t.importHosts}
-              </Button>
-            </div>
           </div>
         ) : normalized ? (
           <>
+            {needsChoice && (
+              <p role="status" id="host-search-choice" className="px-3 py-2 text-callout text-label-2">
+                {t.chooseSavedHost}
+              </p>
+            )}
             {quickTarget && (
               <button
                 type="button"
                 data-host-row
-                tabIndex={-1}
+                tabIndex={matches.length === 0 ? 0 : -1}
                 onClick={() => {
                   onQuickConnect?.(quickTarget);
                   setQuery("");

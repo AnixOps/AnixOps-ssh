@@ -40,7 +40,8 @@ import { t } from "@/lib/i18n";
 import { hostKeepSession, setHostKeepSession, type KeepSession } from "@/lib/keepSession";
 import { choiceValue, hostChoice, type HostChoice } from "@/lib/sessionLogs";
 import { BAUD_RATES, defaultSerial, serialReady } from "@/lib/serialUi";
-import { cleanProxy, proxyReady } from "@/lib/proxyUi";
+import { cleanProxy, proxyConflict, proxyReady } from "@/lib/proxyUi";
+import { onSettings, settings } from "@/lib/settings";
 import { removeHostTriggers, setHostTriggers, triggerConfig } from "@/lib/triggers/store";
 import type { TriggerRule } from "@/lib/triggers/rules";
 import { requestVaultUnlock } from "@/lib/vaultUi";
@@ -111,6 +112,13 @@ export function HostEditor({
     proxyPassword: emptyDraft,
   });
   const [keyNote, setKeyNote] = useState<string | null>(null);
+  // A late response about saved credentials must not override a user's toggle.
+  const [showCredentials, setShowCredentials] = useState<boolean | null>(null);
+  const hasCredentials = savedSecrets.password || savedSecrets.privateKey || savedSecrets.passphrase;
+  const credentialsOpen = showCredentials ?? hasCredentials;
+  const credentialsChanged = [drafts.password, drafts.privateKey, drafts.passphrase].some((item) => item.cleared || item.value !== "");
+  const [globalEngine, setGlobalEngine] = useState(() => settings().sshEngine);
+  useEffect(() => onSettings((next) => setGlobalEngine(next.sshEngine)), []);
   const [logChoice, setLogChoice] = useState<HostChoice>("default");
   const [keep, setKeep] = useState<KeepSession>(host ? hostKeepSession(host.id) : "off");
   const [logLoaded, setLogLoaded] = useState<HostChoice | null>(null);
@@ -183,11 +191,15 @@ export function HostEditor({
     setFields((current) => ({ ...current, [key]: value }));
   // A serial port has no network connection to proxy.
   const proxyOn = !serialOn && Boolean(fields.proxy);
+  const conflict = serialOn ? null : proxyConflict(fields, globalEngine);
+  const ready = !busy && !conflict && (serialOn ? serialReady(serial) : proxyReady(fields.proxy));
 
   // An empty name falls back to the address, as the save does.
   const nameFallback = serialOn ? serial.port.trim() : byAlias ? fields.alias?.trim() ?? "" : fields.hostname.trim();
 
   const submit = async (connect = false) => {
+    // The overlay also submits on Ctrl/Cmd+S, independently of the button.
+    if (!ready) return;
     setBusy(true);
     setError(null);
     try {
@@ -259,7 +271,6 @@ export function HostEditor({
     }
   };
 
-  const ready = !busy && (serialOn ? serialReady(serial) : proxyReady(fields.proxy));
   const title = !host ? (serialOn ? t.newSerialHost : t.newHost) : saved ? t.editHost : t.saveToHosts;
 
   return (
@@ -362,67 +373,80 @@ export function HostEditor({
           )}
 
           {!serialOn && (
-            <section aria-labelledby="host-editor-credentials" className="space-y-3 rounded-md bg-fill-1 p-3">
-              <div>
-                <h3 id="host-editor-credentials" className="text-callout text-label-2">
-                  {t.savedCredentials}
-                </h3>
-                <p className="mt-0.5 text-callout text-label-3">{t.credentialsHint}</p>
+            <section aria-labelledby="host-editor-credentials" className="rounded-md bg-fill-1">
+              <Button
+                type="button"
+                variant="quiet"
+                aria-expanded={credentialsOpen}
+                aria-controls="host-editor-secret-fields"
+                aria-labelledby="host-editor-credentials"
+                aria-describedby="host-editor-credentials-info"
+                onClick={() => setShowCredentials(!credentialsOpen)}
+                className="h-auto min-h-9 w-full justify-start rounded-md px-3 py-2 text-label-1"
+              >
+                <ChevronRight aria-hidden className={cn("transition-transform duration-micro", credentialsOpen && "rotate-90")} />
+                <span id="host-editor-credentials">{t.credentials}</span>
+                <span id="host-editor-credentials-info" className="min-w-0 truncate font-normal text-label-2">
+                  {credentialsChanged ? t.credentialsChanged : hasCredentials ? t.secretSaved : t.credentialsSummary}
+                </span>
+              </Button>
+              <div id="host-editor-secret-fields" hidden={!credentialsOpen} className="space-y-3 px-3 pb-3">
+                <p className="text-callout text-label-3">{t.credentialsHint}</p>
+                <Field label={t.savePassword} hint={t.optional} group>
+                  <SecretField
+                    label={t.savePassword}
+                    saved={savedSecrets.password}
+                    value={drafts.password.value}
+                    cleared={drafts.password.cleared}
+                    onValue={(value) => draft("password", { value, cleared: false })}
+                    onCleared={(cleared) => draft("password", { cleared })}
+                  />
+                </Field>
+                <Field label={t.privateKey} hint={t.optional} group>
+                  <SecretField
+                    label={t.privateKey}
+                    multiline
+                    placeholder={t.keyPaste}
+                    saved={savedSecrets.privateKey}
+                    value={drafts.privateKey.value}
+                    cleared={drafts.privateKey.cleared}
+                    onValue={(value) => {
+                      setKeyNote(null);
+                      draft("privateKey", { value, cleared: false });
+                    }}
+                    onCleared={(cleared) => draft("privateKey", { cleared })}
+                    actions={
+                      <div className="mt-1.5 flex items-center gap-2">
+                        <input
+                          ref={keyFileRef}
+                          type="file"
+                          hidden
+                          aria-label={t.keyImport}
+                          onChange={(event) => {
+                            void importKey(event.target.files?.[0]);
+                            event.target.value = "";
+                          }}
+                        />
+                        <Button type="button" variant="secondary" size="sm" onClick={() => keyFileRef.current?.click()}>
+                          <FileUp />
+                          {t.keyImport}
+                        </Button>
+                        <span className="text-callout text-label-3">{keyNote ?? t.keyImportHint}</span>
+                      </div>
+                    }
+                  />
+                </Field>
+                <Field label={t.keyPassphrase} hint={t.optional} group>
+                  <SecretField
+                    label={t.keyPassphrase}
+                    saved={savedSecrets.passphrase}
+                    value={drafts.passphrase.value}
+                    cleared={drafts.passphrase.cleared}
+                    onValue={(value) => draft("passphrase", { value, cleared: false })}
+                    onCleared={(cleared) => draft("passphrase", { cleared })}
+                  />
+                </Field>
               </div>
-              <Field label={t.savePassword} hint={t.optional} group>
-                <SecretField
-                  label={t.savePassword}
-                  saved={savedSecrets.password}
-                  value={drafts.password.value}
-                  cleared={drafts.password.cleared}
-                  onValue={(value) => draft("password", { value, cleared: false })}
-                  onCleared={(cleared) => draft("password", { cleared })}
-                />
-              </Field>
-              <Field label={t.privateKey} hint={t.optional} group>
-                <SecretField
-                  label={t.privateKey}
-                  multiline
-                  placeholder={t.keyPaste}
-                  saved={savedSecrets.privateKey}
-                  value={drafts.privateKey.value}
-                  cleared={drafts.privateKey.cleared}
-                  onValue={(value) => {
-                    setKeyNote(null);
-                    draft("privateKey", { value, cleared: false });
-                  }}
-                  onCleared={(cleared) => draft("privateKey", { cleared })}
-                  actions={
-                    <div className="mt-1.5 flex items-center gap-2">
-                      <input
-                        ref={keyFileRef}
-                        type="file"
-                        hidden
-                        aria-label={t.keyImport}
-                        onChange={(event) => {
-                          void importKey(event.target.files?.[0]);
-                          event.target.value = "";
-                        }}
-                      />
-                      <Button type="button" variant="secondary" size="sm" onClick={() => keyFileRef.current?.click()}>
-                        <FileUp />
-                        {t.keyImport}
-                      </Button>
-                      <span className="text-callout text-label-3">{keyNote ?? t.keyImportHint}</span>
-                    </div>
-                  }
-                />
-              </Field>
-              <Field label={t.keyPassphrase} hint={t.optional} group>
-                <SecretField
-                  label={t.keyPassphrase}
-                  saved={savedSecrets.passphrase}
-                  value={drafts.passphrase.value}
-                  cleared={drafts.passphrase.cleared}
-                  onValue={(value) => draft("passphrase", { value, cleared: false })}
-                  onCleared={(cleared) => draft("passphrase", { cleared })}
-                />
-              </Field>
             </section>
           )}
 
@@ -530,7 +554,6 @@ export function HostEditor({
                 <ProxySection
                   proxy={fields.proxy ?? null}
                   onChange={(proxy) => set("proxy", proxy)}
-                  openssh={fields.engine === "openssh"}
                   password={{
                     saved: savedSecrets.proxyPassword,
                     value: drafts.proxyPassword.value,
@@ -607,6 +630,11 @@ export function HostEditor({
           )}
         </div>
 
+        {conflict && (
+          <Notice tone="warning" className="mx-6 mt-2">
+            {conflict === "x11" ? t.proxyConflictsX11 : t.proxyNeedsBuiltin}
+          </Notice>
+        )}
         <div className="flex items-center justify-end gap-2 px-6 pt-4 pb-6">
           <Button type="button" variant={offerConnect ? "quiet" : "secondary"} onClick={onCancel}>
             {t.cancel}

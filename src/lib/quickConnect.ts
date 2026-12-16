@@ -125,15 +125,35 @@ export function parseAdhocId(id: string): Target | null {
   return parsed && { user: parsed.user, host: parsed.host, port: parsed.port };
 }
 
-/** The saved host this target already is, if any: same address and port, and the same user when one is given. */
-export function findSavedHost(hosts: Host[], target: Target): Host | undefined {
+/** Match the destination, not the display name or a prefix of the address. */
+function savedDestinations(hosts: Host[], target: Target): Host[] {
   const wanted = target.host.toLowerCase();
-  return hosts.find((host) => {
+  return hosts.filter((host) => {
     const { alias, hostname, username, port, serial } = host.fields;
     if (serial) return false;
-    const name = (alias ? host.name : hostname).toLowerCase();
-    if (name !== wanted && hostname.toLowerCase() !== wanted) return false;
+    if ((alias ?? hostname).toLowerCase() !== wanted) return false;
     if (alias) return target.user === null && target.port === 22;
     return (port || 22) === target.port && (target.user === null || username === target.user);
   });
+}
+
+/** Only an unambiguous saved destination can be opened without choosing a row. */
+export function findSavedHost(hosts: Host[], target: Target): Host | undefined {
+  const saved = savedDestinations(hosts, target);
+  return saved.length === 1 ? saved[0] : undefined;
+}
+
+/** Sidebar and palette share the same address interpretation. A saved match
+ *  replaces the temporary connection, even for an entire pasted ssh command. */
+export function resolveQuickConnect(hosts: Host[], query: string) {
+  const target = parseTarget(query);
+  const saved = target ? savedDestinations(hosts, target) : [];
+  return { saved, quick: saved.length === 0 ? target : null, needsChoice: saved.length > 1 };
+}
+
+/** Keep ordinary search results in their original order after the exact matches. */
+export function savedFirst<T extends { id: string }>(saved: T[], matches: T[]): T[] {
+  if (saved.length === 0) return matches;
+  const ids = new Set(saved.map((entry) => entry.id));
+  return [...saved, ...matches.filter((entry) => !ids.has(entry.id))];
 }

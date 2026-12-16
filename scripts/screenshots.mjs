@@ -254,7 +254,45 @@ const scenes = [
   { name: "sync-setup", query: "", nav: "设置", section: "sync", click: "开始设置" },
   { name: "snippets", query: "", open: ["prod-web-01"], nav: "命令片段", run: "磁盘用量", runEn: "磁盘用量" },
   { name: "new-host", query: "hosts=empty", click: "新建主机" },
+  {
+    name: "host-credentials",
+    query: "",
+    search: "prod-db",
+    clicks: [{ name: "更多" }, { name: "^编辑主机", role: "menuitem", regex: true }],
+    act: async (page, { name }) => {
+      const editor = page.getByRole("dialog");
+      await editor.getByRole("button", { name: name("登录凭据"), expanded: true }).waitFor();
+      const password = editor.getByLabel(name("保存密码"), { exact: true });
+      await password.waitFor();
+      if (await password.inputValue()) throw new Error("The host editor must never display a saved password");
+    },
+  },
+  {
+    name: "host-proxy-conflict",
+    query: "hosts=empty",
+    clicks: [{ name: "新建主机" }],
+    advanced: true,
+    act: async (page, { name }) => {
+      const editor = page.getByRole("dialog");
+      await editor.getByLabel(name("主机"), { exact: true }).fill("test.example");
+      await editor.getByRole("button", { name: /AnixOps Net/ }).click();
+      await editor.getByRole("switch", { name: name("X11 转发") }).click();
+      await editor.getByRole("alert").filter({ hasText: /X11/ }).waitFor();
+      if (await editor.getByRole("button", { name: name("保存并连接") }).isEnabled()) throw new Error("X11 and the app's proxy cannot be used together");
+      await page.keyboard.press("Control+s");
+      await editor.getByRole("alert").waitFor();
+    },
+  },
   { name: "first-run", query: "hosts=empty" },
+  {
+    name: "quick-connect-empty",
+    query: "hosts=empty",
+    search: "user@example.com",
+    act: async (page, { name }) => {
+      await page.getByRole("button", { name: /user@example\.com/ }).waitFor();
+      if (await page.getByRole("button", { name: name("新建主机"), exact: true }).count() !== 1) throw new Error("Duplicate first-run host actions");
+    },
+  },
   {
     name: "import",
     query: "",

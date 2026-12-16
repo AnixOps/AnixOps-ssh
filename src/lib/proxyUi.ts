@@ -1,4 +1,4 @@
-import type { ProxyFields, ProxyKind } from "./backend";
+import type { HostFields, ProxyFields, ProxyKind, SshEngine } from "./backend";
 
 /** The local proxy of the AnixOps Net client: its mixed listener, SOCKS5 on 127.0.0.1:7890. */
 export const ANIXOPS_NET_PROXY: ProxyFields = { kind: "socks5", host: "127.0.0.1", port: 7890, username: null };
@@ -29,6 +29,18 @@ export function proxyReady(proxy: ProxyFields | null | undefined): boolean {
   if (!proxy) return true;
   const port = Number(proxy.port);
   return proxy.host.trim() !== "" && Number.isInteger(port) && port >= 1 && port <= 65535;
+}
+
+/** Only conflicts the form can know about. The daemon still makes the final
+ *  engine choice after reading SSH config, and must never bypass the proxy. */
+export function proxyConflict(
+  fields: Pick<HostFields, "proxy" | "engine" | "forwardX11">,
+  globalEngine: SshEngine,
+): "x11" | "openssh" | null {
+  if (!fields.proxy) return null;
+  if (fields.forwardX11) return "x11";
+  const engine = !fields.engine || fields.engine === "auto" ? globalEngine : fields.engine;
+  return engine === "openssh" ? "openssh" : null;
 }
 
 /** Whether the proxy is the AnixOps Net preset, to mark the one-click button as applied. */

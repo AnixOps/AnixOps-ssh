@@ -42,7 +42,7 @@ import {
 } from "@/lib/backend";
 import { t } from "@/lib/i18n";
 import { markEntries } from "@/lib/paletteMarks";
-import { findSavedHost, formatTarget, parseTarget, type Target } from "@/lib/quickConnect";
+import { formatTarget, resolveQuickConnect, savedFirst, type Target } from "@/lib/quickConnect";
 import { shortcutHint } from "@/lib/shortcutTable";
 import { terminalFor } from "@/lib/terminals";
 import { tmuxPaletteItems } from "@/components/app/tmuxPalette";
@@ -146,7 +146,7 @@ export function CommandPalette({
   onNotes?: () => void;
 }) {
   const [query, setQuery] = useState("");
-  const [index, setIndex] = useState(0);
+  const [selection, setSelection] = useState<number | null>(null);
   const [snippets, setSnippets] = useState<Snippet[]>([]);
   const [tunnels, setTunnels] = useState<Tunnel[]>([]);
   const listRef = useRef<HTMLDivElement>(null);
@@ -281,43 +281,37 @@ export function CommandPalette({
   ]);
 
   const normalized = query.trim().toLowerCase();
+  const { saved, quick, needsChoice } = useMemo(() => resolveQuickConnect(hosts, query), [hosts, query]);
+  const index = selection ?? (needsChoice ? -1 : 0);
   const visible = useMemo(() => {
     const scored = items
       .map((item) => ({ item, score: score(`${item.title} ${item.subtitle ?? ""}`, normalized) }))
       .filter((entry): entry is { item: Item; score: number } => entry.score !== null);
     if (normalized) scored.sort((a, b) => a.score - b.score);
     const ranked = scored.map((entry) => entry.item);
-    // Something that reads as an SSH destination: a saved host that is the
-    // same one goes first (no duplicate); otherwise "connect to" does, except
-    // for a bare word, which is more likely a search and goes last.
-    const target = parseTarget(query);
-    if (target) {
-      const saved = findSavedHost(hosts, target);
-      if (saved) {
-        const id = `host-${saved.id}`;
-        const entry = items.find((item) => item.id === id);
-        const rest = ranked.filter((item) => item.id !== id);
-        ranked.splice(0, ranked.length, ...(entry ? [entry] : []), ...rest);
-      } else {
-        const quick: Item = {
-          id: "quick-connect",
-          section: t.paletteActions,
-          title: t.quickConnectTo.replace("{target}", formatTarget(target)),
-          subtitle: t.quickConnectNote,
-          icon: Zap,
-          run: () => onQuickConnect(target),
-        };
-        if (target.explicit) ranked.unshift(quick);
-        else ranked.push(quick);
-      }
+    if (saved.length > 0) {
+      const ids = new Set(saved.map((host) => `host-${host.id}`));
+      return savedFirst(items.filter((item) => ids.has(item.id)), ranked).slice(0, Math.max(50, saved.length));
+    }
+    if (quick) {
+      const connect: Item = {
+        id: "quick-connect",
+        section: t.paletteActions,
+        title: t.quickConnectTo.replace("{target}", formatTarget(quick)),
+        subtitle: t.quickConnectNote,
+        icon: Zap,
+        run: () => onQuickConnect(quick),
+      };
+      // A single word is more likely to be a search than a destination.
+      if (quick.explicit) ranked.unshift(connect);
+      else ranked.push(connect);
     }
     return ranked.slice(0, 50);
-  }, [items, normalized, query, hosts, onQuickConnect]);
+  }, [items, normalized, saved, quick, onQuickConnect]);
 
-  useEffect(() => setIndex(0), [normalized]);
   useEffect(() => {
     listRef.current?.querySelector(`[data-index="${index}"]`)?.scrollIntoView({ block: "nearest" });
-  }, [index]);
+  }, [index, query]);
 
   const choose = (item: Item | undefined) => {
     if (!item) return;
@@ -337,10 +331,14 @@ export function CommandPalette({
           <input
             autoFocus
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setSelection(null);
+            }}
             onKeyDown={(event) => {
-              if (event.key === "ArrowDown") setIndex((current) => Math.min(current + 1, visible.length - 1));
-              else if (event.key === "ArrowUp") setIndex((current) => Math.max(current - 1, 0));
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === "ArrowDown") setSelection(Math.min(index + 1, visible.length - 1));
+              else if (event.key === "ArrowUp") setSelection(Math.max(index - 1, 0));
               else if (event.key === "Enter") choose(visible[index]);
               else if (event.key === "Escape") onClose();
               else return;
@@ -351,10 +349,16 @@ export function CommandPalette({
             role="combobox"
             aria-expanded="true"
             aria-controls="palette-list"
+            aria-describedby={needsChoice ? "palette-host-choice" : undefined}
             aria-activedescendant={visible[index] ? `palette-${visible[index].id}` : undefined}
             className="h-14 min-w-0 flex-1 bg-transparent text-body text-label-1 outline-none placeholder:text-label-3"
           />
         </div>
+        {needsChoice && (
+          <p role="status" id="palette-host-choice" className="px-4 pt-2 text-callout text-label-2">
+            {t.chooseSavedHost}
+          </p>
+        )}
         <div ref={listRef} id="palette-list" role="listbox" className="min-h-0 overflow-y-auto p-2">
           {visible.length === 0 && <p className="px-3 py-6 text-center text-callout text-label-2">{t.paletteEmpty}</p>}
           {visible.map((item, position) => {
@@ -368,7 +372,7 @@ export function CommandPalette({
                   role="option"
                   aria-selected={position === index}
                   data-index={position}
-                  onMouseMove={() => setIndex(position)}
+                  onMouseMove={() => setSelection(position)}
                   onClick={() => choose(item)}
                   className={cn(
                     "flex h-11 items-center gap-3 rounded-sm px-3",

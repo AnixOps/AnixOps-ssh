@@ -1,7 +1,7 @@
 import { Network } from "lucide-react";
 import { SecretField } from "@/components/app/SecretField";
 import { Button } from "@/components/ui/button";
-import { Field, Notice } from "@/components/ui/form";
+import { Field } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
@@ -29,14 +29,11 @@ export function ProxySection({
   proxy,
   onChange,
   password,
-  openssh = false,
   touch = false,
 }: {
   proxy: ProxyFields | null;
   onChange: (proxy: ProxyFields | null) => void;
   password: ProxyPasswordDraft;
-  /** The host is set to the OpenSSH engine, which cannot use a proxy. */
-  openssh?: boolean;
   touch?: boolean;
 }) {
   const kind: Kind = proxy?.kind ?? "none";
@@ -157,8 +154,6 @@ export function ProxySection({
         </Button>
         <p className="text-callout text-label-3">{t.proxyAnixopsNetHint}</p>
       </div>
-
-      {proxy && openssh && <Notice tone="warning">{t.proxyNeedsBuiltin}</Notice>}
     </section>
   );
 }
