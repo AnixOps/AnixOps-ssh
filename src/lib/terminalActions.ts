@@ -1,3 +1,5 @@
+import { resolvePath } from "./remotePath";
+import { terminalCwd } from "./terminalCwd";
 import type { Target } from "./quickConnect";
 
 /* Things a terminal asks the rest of the app to do: connect to an address
@@ -21,7 +23,11 @@ const filesListeners = new Set<OpenPath>();
 
 /** Route through the tab owner. A hidden file pane must never consume another tab's request. */
 export function requestOpenInFiles(paneId: string, path: string): void {
-  for (const listener of filesListeners) listener(paneId, path);
+  // Snapshot the source directory before a focus change, debounce or SFTP open.
+  // Tilde expansion needs the server's home, which only the file panel knows.
+  const cwd = terminalCwd(paneId).cwd;
+  const requested = cwd?.startsWith("/") && /^\.\.?\//.test(path) ? resolvePath(path, cwd, cwd) : path;
+  for (const listener of filesListeners) listener(paneId, requested);
 }
 
 export function onOpenInFilesRequested(handler: OpenPath): () => void {

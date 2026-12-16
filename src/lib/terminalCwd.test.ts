@@ -29,3 +29,18 @@ it("delivers paths with the source pane, including repeat requests, without repl
   requestOpenInFiles("a", "/ignored");
   expect(open.mock.calls).toEqual([["a", "/app"], ["b", "/logs"], ["a", "/app"]]);
 });
+
+it("resolves a relative action at its source, before a split can change focus", () => {
+  const open = vi.fn();
+  const owner = Symbol();
+  const stop = onOpenInFilesRequested(open);
+  publishTerminalCwd("left", owner, { integration: true, cwd: "/app/src" });
+  publishTerminalCwd("right", owner, { integration: true, cwd: "/logs" });
+  requestOpenInFiles("left", "../config");
+  requestOpenInFiles("right", "./today");
+  requestOpenInFiles("left", "~/notes");
+  stop();
+  clearTerminalCwd("left", owner);
+  clearTerminalCwd("right", owner);
+  expect(open.mock.calls).toEqual([["left", "/app/config"], ["right", "/logs/today"], ["left", "~/notes"]]);
+});
