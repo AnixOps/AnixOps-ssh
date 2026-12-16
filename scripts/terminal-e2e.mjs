@@ -856,7 +856,9 @@ const RED_PNG = "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR42mM4w8B
 
 check("图片", "inline-image", "imgcat（iTerm2 的 OSC 1337 内联图片）在终端里显示图片，后面的提示符接在图片下面（iTerm2、WezTerm）", async (page) => {
   await openHost(page);
-  await runAndWait(page, `printf '\\e]1337;File=inline=1;width=8;height=2:%s\\a\\n' ${RED_PNG}`);
+  // Like imgcat: `size` is the file's byte count. The addon drops a picture without it (it also bounds the data).
+  const bytes = Buffer.from(RED_PNG, "base64").length;
+  await runAndWait(page, `printf '\\e]1337;File=inline=1;size=${bytes};width=8;height=2:%s\\a\\n' ${RED_PNG}`);
   // The addon draws pictures on canvas layers of its own over the text.
   const deadline = Date.now() + 5000;
   let layers = 0;
@@ -866,9 +868,11 @@ check("图片", "inline-image", "imgcat（iTerm2 的 OSC 1337 内联图片）在
   }
   if (layers === 0) throw new Error("没有图片层（.xterm-image-layer）");
   await page.screenshot({ path: join(outDir, "inline-image.png") });
-  // The picture's rows are blank cells; the prompt came back below them.
-  const text = await screen(page);
-  if (!/keyuser@/.test(text.split("\n").filter((line) => line.trim()).at(-2) ?? text)) throw new Error("图片之后没有出现提示符");
+  // The picture's two rows are blank cells; what follows (the marker line, then the prompt) sits below them.
+  const lines = (await screen(page)).split("\n");
+  const marker = lines.findIndex((line) => /^done-\w+\s*$/.test(line));
+  if (marker < 3 || lines.slice(marker - 2, marker).some((line) => line.trim())) throw new Error("图片没有占两行空白，后面的输出压在了图片上");
+  if (!/keyuser@/.test(lines.filter((line) => line.trim()).at(-1) ?? "")) throw new Error("图片之后没有出现提示符");
   return `图片层 ${layers} 个`;
 });
 
