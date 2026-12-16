@@ -905,6 +905,9 @@ export function TerminalView({
       const attaching = reattach;
       reattach = undefined;
       const kept = hostId ? hostKeepSession(hostId) : "off";
+      // The size the session is opened with; the view may change it before the session is up.
+      const openedCols = terminal.cols;
+      const openedRows = terminal.rows;
       (attaching
         ? attachSession(attaching, onEvent)
         : openSession(hostId, terminal.cols, terminal.rows, onEvent)
@@ -917,6 +920,10 @@ export function TerminalView({
           } else if (!exited) {
             sessionRef.current = session;
             onSession?.(tabKey, session.id);
+            // A resize while the session was still opening had nobody to go to
+            // (the sidebar folding away on connect is one): catch up, or the shell
+            // wraps its command line at the old width.
+            if (!attaching && (terminal.cols !== openedCols || terminal.rows !== openedRows)) session.resize(terminal.cols, terminal.rows);
             // Enter the multiplexer on a fresh shell (a reattached one is
             // already there). Typed once per shell, never replayed input.
             if (!attaching && kept !== "off" && keepSlot) {
