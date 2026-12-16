@@ -21,6 +21,9 @@ export function TunnelEditor({
 }) {
   const [name, setName] = useState(tunnel?.name ?? "");
   const [hostId, setHostId] = useState(tunnel?.hostId ?? hosts[0]?.id ?? "");
+  // A removed host or a legacy alias saved as a UUID must not silently
+  // select the first available host in the native dropdown.
+  const hasHost = hosts.some((host) => host.id === hostId);
   const [kind, setKind] = useState<TunnelKind>(tunnel?.kind ?? "local");
   const [bindAddress, setBindAddress] = useState(tunnel?.bindAddress ?? "");
   const [bindPort, setBindPort] = useState(String(tunnel?.bindPort ?? ""));
@@ -51,6 +54,7 @@ export function TunnelEditor({
   };
 
   const submit = async () => {
+    if (!hasHost) return;
     if (listensOnSocket ? !validSocketPath(bindAddress) : bindPort.trim() === "") {
       setError(listensOnSocket ? t.tunnelSocketInvalid : t.tunnelPortRequired);
       return;
@@ -95,10 +99,12 @@ export function TunnelEditor({
 
         <Field label={t.tunnelVia}>
           <select
-            value={hostId}
+            value={hasHost ? hostId : ""}
+            aria-invalid={!hasHost}
             onChange={(event) => setHostId(event.target.value)}
             className="h-9 w-full rounded-sm bg-fill-1 px-3 text-callout text-label-1 outline-none focus-visible:ring-2 focus-visible:ring-(--accent)"
           >
+            {!hasHost && <option value="" disabled>{t.tunnelHostMissing}</option>}
             {hosts.map((host) => (
               <option key={host.id} value={host.id}>
                 {host.name} — {host.target}
@@ -177,7 +183,7 @@ export function TunnelEditor({
           <Button type="button" variant="secondary" onClick={onCancel}>
             {t.cancel}
           </Button>
-          <Button type="submit" variant="primary">
+          <Button type="submit" variant="primary" disabled={!hasHost}>
             {t.save}
           </Button>
         </div>

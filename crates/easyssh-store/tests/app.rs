@@ -1,7 +1,9 @@
 //! `open_app_store`: first-start migration shared by the daemon and the app's
 //! in-process fallback, and the `AppConfig` bridge the app's v1 code uses.
 
-use easyssh_core::{AppConfig, CommandSnippet, Connection, Group, Locale, Theme};
+use easyssh_core::{
+    AppConfig, CommandSnippet, Connection, Group, Locale, Theme, Tunnel, TunnelKind,
+};
 use easyssh_store::{db_path_for, open_app_store, DB_FILE_NAME};
 use std::path::Path;
 
@@ -107,6 +109,74 @@ fn the_device_id_is_stable_across_opens() {
         open_app_store(&v1(dir.path())).unwrap().store.device_id(),
         id
     );
+}
+
+fn proxy_through(host_id: &str) -> Tunnel {
+    Tunnel {
+        id: "tunnel-123".into(),
+        name: "Proxy".into(),
+        host_id: host_id.into(),
+        kind: TunnelKind::Dynamic,
+        bind_address: None,
+        bind_port: 1080,
+        target_host: None,
+        target_port: None,
+    }
+}
+
+#[test]
+fn tunnel_alias_survives_save_reopen_merge_and_restore() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = v1(dir.path());
+    let mut tunnel = proxy_through("ssh-config:local-smoke");
+    open_app_store(&path)
+        .unwrap()
+        .store
+        .save_tunnel(&tunnel)
+        .unwrap();
+    let store = open_app_store(&path).unwrap().store;
+    let loaded = store.load_app_config().unwrap();
+    assert!(loaded.connections.is_empty());
+    assert_eq!(loaded.tunnels[0].host_id, tunnel.host_id);
+    assert!(uuid::Uuid::parse_str(&loaded.tunnels[0].id).is_ok());
+    store.upsert_records(&loaded).unwrap();
+    assert_eq!(store.load_app_config().unwrap().tunnels, loaded.tunnels);
+    store.replace_all(&loaded).unwrap();
+    assert_eq!(store.load_app_config().unwrap().tunnels, loaded.tunnels);
+
+    // A rejected edit or restore must leave the working reference intact.
+    for bad in ["ssh-config:", "ssh-config:-bad", "ssh-config:two words"] {
+        tunnel.host_id = bad.into();
+        assert!(store.save_tunnel(&tunnel).is_err());
+        let mut invalid = AppConfig::new();
+        invalid.tunnels.push(tunnel.clone());
+        assert!(store.upsert_records(&invalid).is_err());
+        assert!(store.replace_all(&invalid).is_err());
+        assert_eq!(store.load_app_config().unwrap().tunnels, loaded.tunnels);
+    }
+    tunnel.host_id = "ssh-config:Second.Host".into();
+    store.save_tunnel(&tunnel).unwrap();
+    assert_eq!(
+        store.load_app_config().unwrap().tunnels[0].host_id,
+        tunnel.host_id
+    );
+}
+
+#[test]
+fn imported_tunnels_keep_explicit_legacy_host_references() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = open_app_store(&v1(dir.path())).unwrap().store;
+    for id in ["legacy-1", "ssh-config:also-a-saved-id"] {
+        let mut config = AppConfig::new();
+        let mut host = Connection::alias("Saved", "saved");
+        host.id = id.into();
+        config.connections.push(host);
+        config.tunnels.push(proxy_through(id));
+        store.replace_all(&config).unwrap();
+        let loaded = store.load_app_config().unwrap();
+        assert!(uuid::Uuid::parse_str(&loaded.connections[0].id).is_ok());
+        assert_eq!(loaded.tunnels[0].host_id, loaded.connections[0].id);
+    }
 }
 
 #[test]
