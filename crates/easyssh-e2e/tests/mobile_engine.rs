@@ -1443,7 +1443,7 @@ async fn a_folder_upload_follows_links_without_going_round_in_circles() {
 
 mod resume {
     use super::*;
-    use easyssh_engine::files::{check_file, Check, Options, SftpEntry};
+    use easyssh_engine::files::{check_file, Check, ExpectedRemote, Options, SftpEntry};
     use sha2::{Digest, Sha256};
     use std::path::{Path, PathBuf};
 
@@ -1598,6 +1598,7 @@ mod resume {
     const RESUME: Options = Options {
         resume: true,
         verify: true,
+        expected: None,
     };
 
     #[tokio::test]
@@ -1827,6 +1828,7 @@ mod resume {
         let off = Options {
             resume: true,
             verify: false,
+            expected: None,
         };
         let skipped = run(&s.engine, &s.entry, true, &local, &remote, off, None).await;
         assert_eq!(skipped.status, "completed");
@@ -1859,6 +1861,7 @@ mod resume {
         let off = Options {
             resume: true,
             verify: false,
+            expected: None,
         };
         let first = run(&s.engine, &s.entry, false, &local, &remote, off, None).await;
         assert_eq!(first.status, "completed", "{:?}", first.done());
@@ -1886,6 +1889,86 @@ mod resume {
         assert_eq!(same.status, "completed");
         assert_eq!(same.done()["verify"]["files"], 1);
         assert_eq!(same.done()["verify"]["skipped_verified"], 1);
+        s.finish().await;
+    }
+
+    #[tokio::test]
+    #[ignore = "needs the e2e OpenSSH containers; see e2e/README.md"]
+    async fn an_editor_save_rechecks_the_remote_revision_after_uploading_the_draft() {
+        let s = setup().await;
+        let remote = format!("{}/app config", s.dir);
+        let local = s.local("app config");
+        let draft = b"port=8082";
+        std::fs::write(&local, draft).unwrap();
+        let save = |revision: &str| Options {
+            expected: Some(ExpectedRemote::parse(revision).unwrap()),
+            ..Options::default()
+        };
+        let sftp = s.entry.sftp();
+        let current = b"port=8081";
+        sftp.write_file(&remote, current).await.unwrap();
+
+        // Another writer replaced an equal-length file, or created one
+        // where the editor had seen no file, while the save was waiting.
+        for options in [save(&sha_hex(b"port=8080")), save("missing")] {
+            let failed = run(&s.engine, &s.entry, true, &local, &remote, options, None).await;
+            assert_eq!(failed.status, "failed", "{:?}", failed.done());
+            assert!(failed.events.iter().any(|(name, payload)| {
+                name == "transfer.progress" && payload["bytes"] == draft.len() as u64
+            }));
+            assert_eq!(sftp.read_file(&remote).await.unwrap(), current);
+            assert_eq!(sftp.list(&s.dir).await.unwrap().len(), 1);
+            assert!(s
+                .engine
+                .files()
+                .partials("", true, None, &remote)
+                .is_empty());
+        }
+
+        // A matching digest must not authorize following a link.
+        let approved = save(&sha_hex(current));
+        let link = format!("{}/link", s.dir);
+        sh(&s.shell, &format!("ln -s '{remote}' '{link}'")).await;
+        let linked = run(&s.engine, &s.entry, true, &local, &link, approved, None).await;
+        assert_eq!(linked.status, "failed", "{:?}", linked.done());
+        assert_eq!(
+            sftp.lstat(&link).await.unwrap().kind,
+            easyssh_ssh::EntryKind::Symlink
+        );
+        assert_eq!(sftp.read_file(&remote).await.unwrap(), current);
+        sftp.remove_file(&link).await.unwrap();
+
+        let saved = run(&s.engine, &s.entry, true, &local, &remote, approved, None).await;
+        assert_eq!(saved.status, "completed", "{:?}", saved.done());
+        assert_eq!(sftp.read_file(&remote).await.unwrap(), draft);
+
+        // Deleting a file invalidates approval to replace it. Only an
+        // explicitly approved creation can bring it back.
+        sftp.remove_file(&remote).await.unwrap();
+        let deleted = run(
+            &s.engine,
+            &s.entry,
+            true,
+            &local,
+            &remote,
+            save(&sha_hex(draft)),
+            None,
+        )
+        .await;
+        assert_eq!(deleted.status, "failed", "{:?}", deleted.done());
+        assert!(sftp.list(&s.dir).await.unwrap().is_empty());
+        let created = run(
+            &s.engine,
+            &s.entry,
+            true,
+            &local,
+            &remote,
+            save("missing"),
+            None,
+        )
+        .await;
+        assert_eq!(created.status, "completed", "{:?}", created.done());
+        assert_eq!(sftp.read_file(&remote).await.unwrap(), draft);
         s.finish().await;
     }
 

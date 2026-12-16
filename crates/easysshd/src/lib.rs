@@ -16,6 +16,7 @@ pub mod link;
 pub mod log;
 pub mod modes;
 mod monitor_ssh;
+mod openssh_sftp;
 mod platform;
 pub mod recorder;
 pub mod runtime;

@@ -268,7 +268,14 @@ export function FilesPane({
         request = { ...request, resume: true };
       } else if (!edit) {
         // An earlier try may have left partial files: offer to continue it.
-        const partial = await transferPartial(hostId, upload, remote, local).catch(() => null);
+        let partial;
+        try {
+          partial = await transferPartial(hostId, upload, remote, local);
+        } catch (reason) {
+          // An unavailable journal is not a decision to overwrite a partial file.
+          setActionError(String(reason));
+          return;
+        }
         if (partial?.found) {
           const name = localName(upload ? (local ?? remote) : remote);
           const done = formatSize(partial.bytes ?? 0);
@@ -289,7 +296,12 @@ export function FilesPane({
               verb: t.restartVerb,
             })
           ) {
-            await transferDiscard(hostId, upload, remote, local).catch(() => {});
+            try {
+              await transferDiscard(hostId, upload, remote, local);
+            } catch (reason) {
+              setActionError(String(reason));
+              return;
+            }
           } else {
             return;
           }
@@ -994,10 +1006,9 @@ export function FilesPane({
                   )
                 }
                 onDiscard={() => {
-                  void transferDiscard(hostId, item.request.upload, item.request.remote, item.request.local).catch(
-                    (reason) => setActionError(String(reason)),
-                  );
-                  setTransfers((current) => current.filter((other) => other.id !== item.id));
+                  void transferDiscard(hostId, item.request.upload, item.request.remote, item.request.local)
+                    .then(() => setTransfers((current) => current.filter((other) => other.id !== item.id)))
+                    .catch((reason) => setActionError(String(reason)));
                 }}
                 onVerify={() => {
                   updateTransfer(item.id, { verifying: true, verifyError: undefined });

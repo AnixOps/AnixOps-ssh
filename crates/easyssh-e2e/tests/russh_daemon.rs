@@ -27,7 +27,7 @@ struct Client {
     password: Mutex<Option<String>>,
     host_keys: Mutex<Vec<HostKeyPrompt>>,
     asks: Mutex<Vec<AskpassPrompt>>,
-    /// `(kind, transfer id, status)` of `transfer.started` and `transfer.done`.
+    /// Transfer lifecycle, resume offsets and verification outcomes by id.
     transfers: Mutex<Vec<(String, String, String)>>,
 }
 
@@ -65,6 +65,22 @@ impl LinkHandler for Client {
             .lock()
             .unwrap()
             .push(("started".into(), transfer_id.into(), String::new()));
+    }
+
+    fn transfer_note(&self, transfer_id: &str, note: &str, resumed_from: Option<u64>) {
+        self.transfers.lock().unwrap().push((
+            note.into(),
+            transfer_id.into(),
+            resumed_from.unwrap_or_default().to_string(),
+        ));
+    }
+
+    fn transfer_verify(&self, transfer_id: &str, verify: &Value) {
+        self.transfers.lock().unwrap().push((
+            "verify".into(),
+            transfer_id.into(),
+            verify["status"].as_str().unwrap_or_default().into(),
+        ));
     }
 
     fn transfer_done(&self, transfer_id: &str, status: &str, error: Option<&str>) {
@@ -701,5 +717,243 @@ async fn many_enqueued_transfers_share_the_connection_and_wait_their_turn() {
         )
         .await
         .expect("sftp.remove");
+    rig.finish().await;
+}
+
+/// A queued transfer must report its own checksum, not just a successful
+/// process exit. Events can arrive before the enqueue reply.
+async fn enqueue_checked(
+    rig: &Rig,
+    host: &Connection,
+    direction: &str,
+    local: &std::path::Path,
+    remote: &str,
+    resume: bool,
+) -> String {
+    let result = within(
+        "transfer.enqueue over control master",
+        rig.link.request(
+            "transfer.enqueue",
+            json!({
+                "host_id": host.id, "direction": direction,
+                "local_path": local, "remote_path": remote,
+                "resume": resume, "verify": true,
+            }),
+        ),
+    )
+    .await
+    .expect("transfer.enqueue");
+    let id = result["transfer_id"].as_str().unwrap().to_owned();
+    eventually("verified transfer finishes", || {
+        rig.client
+            .transfers
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|event| event.0 == "done" && event.1 == id)
+    })
+    .await;
+    let events = rig.client.transfers.lock().unwrap();
+    assert!(
+        events
+            .iter()
+            .any(|event| event.0 == "done" && event.1 == id && event.2.starts_with("completed")),
+        "{events:?}"
+    );
+    assert!(
+        events
+            .iter()
+            .any(|event| event.0 == "verify" && event.1 == id && event.2 == "match"),
+        "{events:?}"
+    );
+    id
+}
+
+async fn no_matching_master(rig: &Rig, host: &Connection) {
+    let target = json!({"host_id": host.id});
+    let resolved = rig
+        .link
+        .request("files.resolve", target.clone())
+        .await
+        .expect("files.resolve");
+    assert_eq!(resolved["structured"], false, "{resolved}");
+    let error = rig
+        .link
+        .request("sftp.open", target)
+        .await
+        .expect_err("no SFTP without a matching master");
+    assert_eq!(error.code, "wrong_engine", "{error}");
+    // In particular, an idle entry in the transfer pool must not grant a new
+    // request access to a master's former destination.
+    let error = rig
+        .link
+        .request(
+            "transfer.enqueue",
+            json!({
+                "host_id": host.id, "direction": "download",
+                "local_path": rig.e2e.dir.path().join("unused"),
+                "remote_path": "/unused"
+            }),
+        )
+        .await
+        .expect_err("no transfer on the old master");
+    assert_eq!(error.code, "wrong_engine", "{error}");
+}
+
+#[tokio::test]
+#[ignore = "needs the e2e OpenSSH containers; see e2e/README.md"]
+async fn openssh_master_browses_resumes_and_verifies_without_another_login() {
+    use easyssh_engine::resume::{now_secs, Entry, Journal};
+
+    let (rig, hosts) = Rig::start(&[("proxycmd", "e2e-target-proxycmd")], None).await;
+    let host = &hosts[0];
+    no_matching_master(&rig, host).await;
+    let session = shell_says(&rig, host, "echo master-$((6*7))", "master-42").await;
+    // Only the test fixture's temporary key copy is moved. A fresh login to
+    // the bastion or target now fails, while a multiplexed channel works.
+    let parked = rig.e2e.dir.path().join("parked-key");
+    std::fs::rename(&rig.e2e.key, &parked).unwrap();
+    let target = json!({"host_id": host.id});
+    let resolved = rig
+        .link
+        .request("files.resolve", target.clone())
+        .await
+        .expect("files.resolve");
+    assert_eq!(resolved["structured"], true, "{resolved}");
+    let opened = within("open SFTP on master", rig.link.request("sftp.open", target))
+        .await
+        .expect("sftp.open");
+    let id = opened["sftp_id"].as_str().unwrap();
+    let home = opened["home"].as_str().unwrap();
+    let dir = format!("{home}/{}", easyssh_e2e::unique_name("master-files"));
+    let name = "client's 数据.bin";
+    let remote = format!("{dir}/{name}");
+    rig.link
+        .request("sftp.mkdir", json!({"sftp_id": id, "path": dir}))
+        .await
+        .unwrap();
+    let source = rig.e2e.dir.path().join("original.bin");
+    let data = easyssh_e2e::sample_bytes(512 * 1024 + 17);
+    std::fs::write(&source, &data).unwrap();
+    enqueue_checked(&rig, host, "upload", &source, &remote, false).await;
+    let listed = rig
+        .link
+        .request("sftp.list", json!({"sftp_id": id, "path": dir}))
+        .await
+        .unwrap();
+    let entries = listed["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1, "{listed}");
+    assert_eq!(entries[0]["name"], name);
+    assert_eq!(entries[0]["size"], data.len() as u64);
+
+    // Seed the same journal and on-disk prefix a cancelled download leaves.
+    // This exercises a real offset read without racing cancellation against
+    // a fast loopback transfer. Use the server's own reported mtime.
+    let target = rig.e2e.dir.path().join("copy.bin");
+    let part = target.with_file_name(".copy.bin.easyssh-part");
+    let prefix = 65539;
+    std::fs::write(&part, &data[..prefix]).unwrap();
+    let journal =
+        Journal::open(easyssh_store::db_path_for(&rig.config_path()).with_file_name("partials"));
+    let local = target.to_string_lossy().into_owned();
+    journal.save(&Entry {
+        host: host.id.clone(),
+        upload: false,
+        local: local.clone(),
+        remote: remote.clone(),
+        part: part.to_string_lossy().into_owned(),
+        size: data.len() as u64,
+        mtime: Some(entries[0]["modified"].as_u64().expect("remote mtime")),
+        bytes: prefix as u64,
+        top_local: local,
+        top_remote: remote.clone(),
+        updated: now_secs(),
+    });
+    let query = json!({"host_id": host.id, "direction": "download", "remote_path": remote, "local_path": target});
+    let partial = rig
+        .link
+        .request("transfer.partial", query.clone())
+        .await
+        .unwrap();
+    assert_eq!(partial["found"], true, "{partial}");
+    assert_eq!(partial["bytes"], prefix as u64);
+    let download = enqueue_checked(&rig, host, "download", &target, &remote, true).await;
+    assert!(rig
+        .client
+        .transfers
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|event| event.0 == "resumed" && event.1 == download && event.2 == prefix.to_string()));
+    assert!(std::fs::read(&target).unwrap() == data);
+    assert!(!part.exists());
+    assert_eq!(
+        rig.link.request("transfer.partial", query).await.unwrap()["found"],
+        false
+    );
+
+    let check = json!({"host_id": host.id, "local_path": target, "remote_path": remote});
+    assert_eq!(
+        rig.link
+            .request("transfer.verify", check.clone())
+            .await
+            .unwrap()["status"],
+        "match"
+    );
+    std::fs::write(&target, b"local change").unwrap();
+    let different = rig.link.request("transfer.verify", check).await.unwrap();
+    assert_eq!(different["status"], "mismatch");
+    assert_eq!(
+        different["remote_sha256"],
+        easyssh_engine::resume::sha256_file(&source).unwrap()
+    );
+    assert_eq!(
+        different["local_sha256"],
+        easyssh_engine::resume::sha256_file(&target).unwrap()
+    );
+    assert_eq!(rig.connections().await["opened"], 0);
+    assert!(rig.client.asks.lock().unwrap().is_empty());
+    rig.link
+        .request(
+            "sftp.remove",
+            json!({"sftp_id": id, "path": dir, "directory": true}),
+        )
+        .await
+        .unwrap();
+    rig.link
+        .request("sftp.close", json!({"sftp_id": id}))
+        .await
+        .unwrap();
+    std::fs::rename(&parked, &rig.e2e.key).unwrap();
+    rig.link
+        .request("session.close", json!({"session_id": session}))
+        .await
+        .unwrap();
+    no_matching_master(&rig, host).await;
+    rig.finish().await;
+}
+
+#[tokio::test]
+#[ignore = "needs the e2e OpenSSH containers; see e2e/README.md"]
+async fn editing_a_target_with_the_same_host_id_cannot_reuse_its_old_master() {
+    let (rig, hosts) = Rig::start(&[("proxycmd", "e2e-target-proxycmd")], None).await;
+    let host = &hosts[0];
+    let session = shell_says(&rig, host, "echo old-$((1+2))", "old-3").await;
+    let resolved = rig
+        .link
+        .request("files.resolve", json!({"host_id": host.id}))
+        .await
+        .unwrap();
+    assert_eq!(resolved["structured"], true);
+    let mut changed = host.clone();
+    changed.target = Connection::alias("bastion", "e2e-bastion").target;
+    changed.engine = Some(easyssh_core::EnginePreference::Openssh);
+    rig.link
+        .request("hosts.save", json!({"connection": changed}))
+        .await
+        .unwrap();
+    assert_eq!(rig.link.list_sessions().await.unwrap().len(), 1);
+    no_matching_master(&rig, &changed).await;
+    rig.link.close_session(&session);
     rig.finish().await;
 }

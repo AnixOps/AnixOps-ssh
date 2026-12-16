@@ -1,6 +1,6 @@
-//! The file pane and transfers on the built-in engine: `sftp.*` and
-//! `transfer.*`. An SFTP session is a channel of the host's shared
-//! connection; every transfer runs as its own task so it can be cancelled.
+//! File browsing, transfers and verification over an SFTP byte stream.
+//! The owner can be a pooled connection or an external transport supplied
+//! by the desktop daemon. The queue and resume journal serve both.
 
 use crate::events::Events;
 use crate::local_files::safe_file_name;
@@ -30,18 +30,57 @@ const JOURNAL_EVERY: Duration = Duration::from_secs(1);
 /// A file session no transfer is using is kept this long for the next one.
 const IDLE_SESSION: Duration = Duration::from_secs(20);
 
+/// SHA-256 in lowercase hex, or None when the server lacks a hashing tool.
+pub type HashFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<Option<String>, SshError>> + Send + 'a>>;
+
+/// Owns the connection resources for a file session and runs checks through
+/// the same host. An external transport must release its children on drop,
+/// including when opening a channel is cancelled or the queue evicts it.
+pub trait FileTransport: Send + Sync {
+    fn remote_sha256<'a>(&'a self, path: &'a str) -> HashFuture<'a>;
+}
+
+impl FileTransport for easyssh_ssh::Session {
+    fn remote_sha256<'a>(&'a self, path: &'a str) -> HashFuture<'a> {
+        Box::pin(easyssh_ssh::Session::remote_sha256(self, path))
+    }
+}
+
+impl FileTransport for Lease {
+    fn remote_sha256<'a>(&'a self, path: &'a str) -> HashFuture<'a> {
+        Box::pin(self.session().remote_sha256(path))
+    }
+}
+
+impl<T: FileTransport + ?Sized> FileTransport for Box<T> {
+    fn remote_sha256<'a>(&'a self, path: &'a str) -> HashFuture<'a> {
+        (**self).remote_sha256(path)
+    }
+}
+
 /// Opens (or reuses) the connection a queued transfer runs on; called when
 /// the transfer leaves the queue, so a waiting transfer holds no channel.
-pub type Opener = Pin<Box<dyn Future<Output = Result<(Sftp, Lease), String>> + Send>>;
+pub type Opener<T = Lease> = Pin<Box<dyn Future<Output = Result<(Sftp, T), String>> + Send>>;
+type PendingEntry = Pin<Box<dyn Future<Output = Result<SftpEntry, String>> + Send>>;
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-/// An open file session. Dropping it releases the connection lease.
+/// The channel drops before the lease or external process that carries it.
 pub struct SftpEntry {
     sftp: Sftp,
-    lease: Lease,
+    transport: Box<dyn FileTransport>,
+}
+
+impl SftpEntry {
+    fn new(sftp: Sftp, transport: impl FileTransport + 'static) -> Self {
+        Self {
+            sftp,
+            transport: Box::new(transport),
+        }
+    }
 }
 
 /// The file a transfer is writing right now, under a temporary name next to
@@ -258,11 +297,16 @@ impl Files {
         self.open_with(sftp, lease).await
     }
 
-    /// Registers an SFTP session already opened on `lease`'s connection.
-    pub async fn open_with(&self, sftp: Sftp, lease: Lease) -> Result<(String, String), SshError> {
-        let home = sftp.home().await?;
+    /// Register a channel together with the owner of its connection.
+    pub async fn open_with(
+        &self,
+        sftp: Sftp,
+        transport: impl FileTransport + 'static,
+    ) -> Result<(String, String), SshError> {
+        let entry = SftpEntry::new(sftp, transport);
+        let home = entry.sftp.home().await?;
         let id = self.id("sftp");
-        lock(&self.sessions).insert(id.clone(), Arc::new(SftpEntry { sftp, lease }));
+        lock(&self.sessions).insert(id.clone(), Arc::new(entry));
         Ok((id, home))
     }
 
@@ -312,23 +356,34 @@ impl Files {
         journal.map_or_else(Vec::new, |j| j.find(host, upload, local, remote))
     }
 
-    /// Removes partial files and their records. Remote ones need `sftp`;
-    /// without it only the records and the local files go. Returns how many
-    /// files were removed.
+    /// Count only partials that are gone along with their journal record.
+    /// A missing connection or refused removal leaves an upload retryable.
     pub async fn discard_partials(&self, entries: &[Entry], sftp: Option<&Sftp>) -> usize {
-        let journal = lock(&self.journal).clone();
+        self.discard_with(entries, |path| async move {
+            Some(sftp?.remove_file(path).await)
+        })
+        .await
+    }
+
+    async fn discard_with<'a, F, Fut>(&self, entries: &'a [Entry], remove: F) -> usize
+    where
+        F: Fn(&'a str) -> Fut,
+        Fut: Future<Output = Option<Result<(), SshError>>>,
+    {
+        let Some(journal) = lock(&self.journal).clone() else {
+            return 0;
+        };
         let mut removed = 0;
         for entry in entries {
-            if let Some(journal) = &journal {
-                journal.discard_local(entry);
+            if entry.upload
+                && !matches!(
+                    remove(&entry.part).await,
+                    Some(Ok(()) | Err(SshError::NotFound(_)))
+                )
+            {
+                continue;
             }
-            if entry.upload {
-                if let Some(sftp) = sftp {
-                    if sftp.remove_file(&entry.part).await.is_ok() {
-                        removed += 1;
-                    }
-                }
-            } else {
+            if journal.try_discard_local(entry).is_ok() {
                 removed += 1;
             }
         }
@@ -342,7 +397,11 @@ impl Files {
     }
 
     fn pool(&self, key: &str) -> Arc<Pool> {
-        lock(&self.pools)
+        let mut pools = lock(&self.pools);
+        // A queued or running transfer and every idle timeout hold a strong
+        // reference. Once only the map owns a pool its master key can go.
+        pools.retain(|_, pool| Arc::strong_count(pool) > 1);
+        pools
             .entry(key.to_owned())
             .or_insert_with(|| {
                 Arc::new(Pool {
@@ -406,10 +465,10 @@ impl Files {
     /// transfer reports `transfer.started` when its turn comes. It can be
     /// cancelled in the queue like any other.
     #[allow(clippy::too_many_arguments)]
-    pub fn start_queued_transfer(
+    pub fn start_queued_transfer<T: FileTransport + 'static>(
         &self,
         key: &str,
-        open: Opener,
+        open: Opener<T>,
         upload: bool,
         local: PathBuf,
         remote: String,
@@ -430,10 +489,30 @@ impl Files {
 
     /// [`start_queued_transfer`](Self::start_queued_transfer) with [`Options`].
     #[allow(clippy::too_many_arguments)]
-    pub fn start_queued_transfer_with(
+    pub fn start_queued_transfer_with<T: FileTransport + 'static>(
         &self,
         key: &str,
-        open: Opener,
+        open: Opener<T>,
+        upload: bool,
+        local: PathBuf,
+        remote: String,
+        recursive: bool,
+        options: Options,
+        broadcast: Events,
+    ) -> (String, bool) {
+        self.start_queued_transfer_on(
+            key, key, open, upload, local, remote, recursive, options, broadcast,
+        )
+    }
+
+    /// Keep idle channels specific to one transport/connection while a
+    /// reconnect can still find earlier partial files by stable host id.
+    #[allow(clippy::too_many_arguments)]
+    pub fn start_queued_transfer_on<T: FileTransport + 'static>(
+        &self,
+        pool_key: &str,
+        host_id: &str,
+        open: Opener<T>,
         upload: bool,
         local: PathBuf,
         remote: String,
@@ -446,15 +525,19 @@ impl Files {
             local,
             remote,
             recursive,
-            host: key.to_owned(),
+            host: host_id.to_owned(),
             options,
         };
-        self.launch(Some((self.pool(key), open)), None, work, broadcast)
+        let pending: PendingEntry = Box::pin(async move {
+            let (sftp, transport) = open.await?;
+            Ok(SftpEntry::new(sftp, transport))
+        });
+        self.launch(Some((self.pool(pool_key), pending)), None, work, broadcast)
     }
 
     fn launch(
         &self,
-        queue: Option<(Arc<Pool>, Opener)>,
+        queue: Option<(Arc<Pool>, PendingEntry)>,
         entry: Option<Arc<SftpEntry>>,
         work: Work,
         broadcast: Events,
@@ -495,10 +578,7 @@ impl Files {
             if let Some((pool, open)) = queue {
                 let got = match pool.take() {
                     Some(entry) => Ok(entry),
-                    None => match open.await {
-                        Ok((sftp, lease)) => Ok(Arc::new(SftpEntry { sftp, lease })),
-                        Err(message) => Err(message),
-                    },
+                    None => open.await.map(Arc::new),
                 };
                 match got {
                     Ok(entry) => {
@@ -521,10 +601,16 @@ impl Files {
             };
             let mut job = Job {
                 sftp: &task_entry.sftp,
-                session: &task_entry.lease,
+                session: task_entry.transport.as_ref(),
                 progress: Progress::new(task_id.clone(), broadcast.clone()).every(every),
                 current: task_current.clone(),
-                journal,
+                // An editor upload is an immutable snapshot of one save. A
+                // retry starts from a fresh snapshot, never an old partial.
+                journal: if work.options.expected.is_some() {
+                    None
+                } else {
+                    journal
+                },
                 host: work.host.clone(),
                 top_local: work.local.to_string_lossy().into_owned(),
                 top_remote: work.remote.clone(),
@@ -539,7 +625,13 @@ impl Files {
                 remote_total(&task_entry.sftp, &work.remote).await
             };
             job.progress.announce(total);
-            let result = if work.upload {
+            let result = if work.options.expected.is_some()
+                && (!work.upload || work.recursive || work.options.resume)
+            {
+                Err(SshError::Sftp(
+                    "a guarded save requires a single, non-resumed upload".into(),
+                ))
+            } else if work.upload {
                 upload_path(&mut job, &work.local, &work.remote, work.recursive).await
             } else {
                 download_path(&mut job, &work.remote, &work.local, work.recursive).await
@@ -647,7 +739,7 @@ struct Work {
     local: PathBuf,
     remote: String,
     recursive: bool,
-    /// The host's queue key, part of what a partial file belongs to.
+    /// Stable owner of partial files, independent of the active connection.
     host: String,
     options: Options,
 }
@@ -660,6 +752,29 @@ pub struct Options {
     pub resume: bool,
     /// Compare SHA-256 of each file here and on the server once it is there.
     pub verify: bool,
+    /// Revision the user approved before joining the transfer queue.
+    pub expected: Option<ExpectedRemote>,
+}
+
+/// Preconditions for a single-file editor save, checked just before rename.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExpectedRemote {
+    Missing,
+    Sha256([u8; 64]),
+}
+
+impl ExpectedRemote {
+    pub fn parse(value: &str) -> Option<Self> {
+        if value == "missing" {
+            return Some(Self::Missing);
+        }
+        let mut digest: [u8; 64] = value.as_bytes().try_into().ok()?;
+        if !digest.iter().all(u8::is_ascii_hexdigit) {
+            return None;
+        }
+        digest.make_ascii_lowercase();
+        Some(Self::Sha256(digest))
+    }
 }
 
 async fn remove_partial(sftp: &Sftp, current: &Current) {
@@ -729,7 +844,7 @@ impl Drop for LocalPartClaim {
 struct Job<'a> {
     sftp: &'a Sftp,
     /// The connection the file session runs on, for commands (`sha256sum`).
-    session: &'a easyssh_ssh::Session,
+    session: &'a dyn FileTransport,
     progress: Progress,
     /// The file being written now, for a cancel or failure to remove.
     current: Current,
@@ -795,7 +910,7 @@ pub enum Check {
 
 /// Hashes `local` and asks the server for the hash of `remote`.
 pub async fn check_file(
-    session: &easyssh_ssh::Session,
+    session: &dyn FileTransport,
     local: &Path,
     remote: &str,
 ) -> Result<Check, SshError> {
@@ -1061,6 +1176,48 @@ fn local(error: std::io::Error, path: &Path) -> SshError {
     SshError::Sftp(format!("{}: {error}", path.display()))
 }
 
+/// An optional post-transfer check can report an unavailable digest as a
+/// warning. A precondition for replacing the original must fail in that case.
+async fn matches_expected_hash(
+    transport: &dyn FileTransport,
+    target: &str,
+    expected: &[u8; 64],
+) -> Result<bool, SshError> {
+    let digest = at(transport.remote_sha256(target).await, "checking", target)?
+        .ok_or_else(|| SshError::Sftp(format!("cannot verify the current contents of {target}")))?;
+    Ok(digest.as_bytes().eq_ignore_ascii_case(expected))
+}
+
+/// These checks reduce the interval between observing and replacing a file.
+/// SFTP does not provide a compare-and-swap operation for file contents.
+async fn check_expected_remote(
+    sftp: &Sftp,
+    transport: &dyn FileTransport,
+    target: &str,
+    expected: ExpectedRemote,
+) -> Result<(), SshError> {
+    let changed = || {
+        SshError::Sftp(format!(
+            "the remote version of {target} changed before the save"
+        ))
+    };
+    match (expected, sftp.lstat(target).await) {
+        (ExpectedRemote::Missing, Err(SshError::NotFound(_))) => Ok(()),
+        (ExpectedRemote::Sha256(expected), Ok(stat)) if stat.kind == EntryKind::File => {
+            // Discover any auxiliary rename channel before the hash check.
+            let _ = sftp.supports_posix_rename().await;
+            if !matches_expected_hash(transport, target, &expected).await?
+                || at(sftp.lstat(target).await, "checking", target)?.kind != EntryKind::File
+            {
+                return Err(changed());
+            }
+            Ok(())
+        }
+        (_, Ok(_) | Err(SshError::NotFound(_))) => Err(changed()),
+        (_, Err(error)) => at(Err(error), "checking", target),
+    }
+}
+
 async fn upload_file(job: &mut Job<'_>, local_path: &Path, remote: &str) -> Result<(), SshError> {
     let sftp = job.sftp;
     let mut source = tokio::fs::File::open(local_path)
@@ -1069,9 +1226,20 @@ async fn upload_file(job: &mut Job<'_>, local_path: &Path, remote: &str) -> Resu
     let metadata = source.metadata().await.ok();
     let size = metadata.as_ref().map_or(0, |m| m.len());
     let mtime = resume::secs(metadata.as_ref().and_then(|m| m.modified().ok()));
-    // Uploading onto a link replaces the file it points to, as writing
-    // through it did. A broken link is replaced itself.
-    let mut existing = sftp.lstat(remote).await.ok();
+    let expected = job.options.expected;
+    let mut existing = match sftp.lstat(remote).await {
+        Ok(stat) => Some(stat),
+        Err(SshError::NotFound(_)) => None,
+        Err(error) if expected.is_some() => return at(Err(error), "checking", remote),
+        Err(_) => None,
+    };
+    // Ordinary uploads follow a link. A guarded edit must never redirect a
+    // save to another path, even when the two files have identical bytes.
+    if expected.is_some() && existing.as_ref().is_some_and(|s| s.kind != EntryKind::File) {
+        return Err(SshError::Sftp(format!(
+            "cannot save {remote}: expected a regular file"
+        )));
+    }
     let mut target = remote.to_owned();
     if existing
         .as_ref()
@@ -1101,7 +1269,14 @@ async fn upload_file(job: &mut Job<'_>, local_path: &Path, remote: &str) -> Resu
             }
         }
     }
-    let part = remote_part(&target);
+    let token = uuid::Uuid::new_v4().simple().to_string();
+    let part = if expected.is_some() {
+        // A save must not overwrite a partial from another queued transfer.
+        let cut = target.rfind('/').map_or(0, |i| i + 1);
+        format!("{}.easyssh-edit-{token}", &target[..cut])
+    } else {
+        remote_part(&target)
+    };
     // Where to continue: only when the same source made the partial file.
     let mut offset = 0;
     if let Some(earlier) = job.earlier(true, &local_key, &target) {
@@ -1191,8 +1366,16 @@ async fn upload_file(job: &mut Job<'_>, local_path: &Path, remote: &str) -> Resu
     }
     // The original is never deleted before the new file is in place (see
     // `commit`); a plain SFTP rename does not replace a file on OpenSSH.
-    let token = uuid::Uuid::new_v4().simple().to_string();
-    crate::commit::commit(sftp, &part, &target, &token[..12]).await?;
+    if let Some(expected) = expected {
+        check_expected_remote(sftp, job.session, &target, expected).await?;
+    }
+    if expected == Some(ExpectedRemote::Missing) {
+        // SFTP v3 rename refuses an existing destination. Never upgrade this
+        // request to a replacing rename if the name appeared after lstat.
+        at(sftp.rename(&part, &target).await, "creating", &target)?;
+    } else {
+        crate::commit::commit(sftp, &part, &target, &token[..12]).await?;
+    }
     job.writing(None);
     verify_file(job, local_path, &target).await
 }
@@ -1231,9 +1414,21 @@ async fn upload_path(
     recursive: bool,
 ) -> Result<(), SshError> {
     let sftp = job.sftp;
-    let metadata = tokio::fs::metadata(local_path)
-        .await
-        .map_err(|e| local(e, local_path))?;
+    let metadata = if job.options.expected.is_some() {
+        let metadata = tokio::fs::symlink_metadata(local_path)
+            .await
+            .map_err(|e| local(e, local_path))?;
+        if !metadata.is_file() {
+            return Err(SshError::Sftp(
+                "a guarded save requires a regular file".into(),
+            ));
+        }
+        metadata
+    } else {
+        tokio::fs::metadata(local_path)
+            .await
+            .map_err(|e| local(e, local_path))?
+    };
     if !metadata.is_dir() {
         return upload_file(job, local_path, remote).await;
     }
@@ -1543,6 +1738,223 @@ impl SftpEntry {
 mod tests {
     use super::*;
     use std::time::SystemTime;
+
+    #[test]
+    fn remote_revisions_are_explicit_and_strictly_parsed() {
+        assert_eq!(
+            ExpectedRemote::parse("missing"),
+            Some(ExpectedRemote::Missing)
+        );
+        assert_eq!(
+            ExpectedRemote::parse(&"Ab".repeat(32)),
+            ExpectedRemote::parse(&"ab".repeat(32))
+        );
+        assert_eq!(
+            ExpectedRemote::parse(&"F".repeat(64)),
+            Some(ExpectedRemote::Sha256([b'f'; 64]))
+        );
+        for value in [
+            "",
+            "missing ",
+            "none",
+            &"a".repeat(63),
+            &"a".repeat(65),
+            &"x".repeat(64),
+            &"é".repeat(32),
+        ] {
+            assert_eq!(ExpectedRemote::parse(value), None);
+        }
+        assert_eq!(Options::default().expected, None);
+    }
+
+    #[test]
+    fn retired_control_pools_are_reclaimed_without_disturbing_active_ones() {
+        let files = Files::default();
+        let live = files.pool("active");
+        let retired = Arc::downgrade(&files.pool("old"));
+        assert!(Arc::ptr_eq(&live, &files.pool("active")));
+        assert!(retired.upgrade().is_none());
+        for index in 0..100 {
+            files.pool(&format!("control-{index}"));
+        }
+        assert_eq!(lock(&files.pools).len(), 2);
+    }
+
+    #[tokio::test]
+    async fn failed_or_offline_remote_discard_leaves_only_the_retryable_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = Files::default();
+        files.set_resume_dir(dir.path().to_owned());
+        let journal = lock(&files.journal).clone().unwrap();
+        let entries = ["ok", "gone", "refused"].map(|name| Entry {
+            host: "host".into(),
+            upload: true,
+            local: name.into(),
+            remote: name.into(),
+            part: name.into(),
+            size: 10,
+            mtime: Some(1),
+            bytes: 3,
+            top_local: "folder".into(),
+            top_remote: "folder".into(),
+            updated: resume::now_secs(),
+        });
+        for entry in &entries {
+            journal.save(entry);
+        }
+        assert_eq!(files.discard_partials(&entries, None).await, 0);
+        assert_eq!(journal.all().len(), 3);
+        let removed = files
+            .discard_with(&entries, |path| async move {
+                Some(match path {
+                    "ok" => Ok(()),
+                    "gone" => Err(SshError::NotFound(path.into())),
+                    _ => Err(SshError::PermissionDenied(path.into())),
+                })
+            })
+            .await;
+        assert_eq!(removed, 2);
+        let rest = files.partials("host", true, None, "folder");
+        assert_eq!(rest, [entries[2].clone()]);
+        assert_eq!(
+            files.discard_with(&rest, |_| async { Some(Ok(())) }).await,
+            1
+        );
+        assert!(journal.all().is_empty());
+    }
+
+    struct OtherTransport {
+        digest: Option<String>,
+        _owner: Arc<()>,
+    }
+
+    impl FileTransport for OtherTransport {
+        fn remote_sha256<'a>(&'a self, path: &'a str) -> HashFuture<'a> {
+            Box::pin(async move {
+                if path == "/failed" {
+                    return Err(SshError::Channel("disconnected".into()));
+                }
+                Ok(self.digest.clone())
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_save_requires_an_available_matching_digest() {
+        let mut transport = OtherTransport {
+            digest: None,
+            _owner: Arc::new(()),
+        };
+        let expected = [b'a'; 64];
+        assert!(matches_expected_hash(&transport, "/test", &expected)
+            .await
+            .is_err());
+        transport.digest = Some("A".repeat(64));
+        assert!(matches_expected_hash(&transport, "/failed", &expected)
+            .await
+            .is_err());
+        assert!(matches_expected_hash(&transport, "/test", &expected)
+            .await
+            .unwrap());
+        assert!(!matches_expected_hash(&transport, "/test", &[b'b'; 64])
+            .await
+            .unwrap());
+    }
+
+    #[tokio::test]
+    async fn another_transport_uses_the_same_hash_results_and_failures() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test");
+        std::fs::write(&path, b"ab").unwrap();
+        let digest = resume::sha256_file(&path).unwrap();
+        let remote: Box<dyn FileTransport> = Box::new(OtherTransport {
+            digest: Some(digest.clone()),
+            _owner: Arc::new(()),
+        });
+        assert!(
+            matches!(check_file(&remote, &path, "/test").await.unwrap(), Check::Match(hash) if hash == digest)
+        );
+        std::fs::write(&path, b"cd").unwrap();
+        assert!(
+            matches!(check_file(remote.as_ref(), &path, "/test").await.unwrap(),
+            Check::Mismatch {local, remote} if local != remote && remote == digest)
+        );
+        assert!(matches!(
+            check_file(&remote, &path, "/failed").await.unwrap(),
+            Check::Unavailable(_)
+        ));
+        let missing = OtherTransport {
+            digest: None,
+            _owner: Arc::new(()),
+        };
+        assert!(matches!(
+            check_file(&missing, &path, "/test").await.unwrap(),
+            Check::Unavailable(_)
+        ));
+        std::fs::remove_file(&path).unwrap();
+        assert!(check_file(&remote, &path, "/test").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn cancelling_an_external_open_drops_the_owner_and_releases_the_queue() {
+        let files = Files::default();
+        files.set_concurrent_transfers(1);
+        let (started, wait) = tokio::sync::oneshot::channel();
+        let owner = Arc::new(());
+        let guard = OtherTransport {
+            digest: None,
+            _owner: owner.clone(),
+        };
+        let opener: Opener<Box<dyn FileTransport>> = Box::pin(async move {
+            let _held: Box<dyn FileTransport> = Box::new(guard);
+            let _ = started.send(());
+            std::future::pending().await
+        });
+        let (send, mut recv) = tokio::sync::mpsc::channel(4);
+        let events: Events = Arc::new(move |kind: &str, payload: Value| {
+            if kind == "transfer.done" {
+                send.try_send(payload).unwrap();
+            }
+            1
+        });
+        let enqueue = |pool: &str, open: Opener<Box<dyn FileTransport>>| {
+            files.start_queued_transfer_on(
+                pool,
+                "host",
+                open,
+                false,
+                "unused".into(),
+                "/test".into(),
+                false,
+                Options::default(),
+                events.clone(),
+            )
+        };
+        let (first, queued) = enqueue("control-a", opener);
+        assert!(!queued);
+        let timeout = Duration::from_secs(5);
+        tokio::time::timeout(timeout, wait).await.unwrap().unwrap();
+        assert_eq!(Arc::strong_count(&owner), 2);
+        let (second, queued) = enqueue("control-a", Box::pin(async { Err("open failed".into()) }));
+        assert!(queued);
+        // A new master must not check out an older master's channel.
+        let (third, queued) = enqueue("control-b", Box::pin(async { Err("not connected".into()) }));
+        assert!(!queued);
+        files.cancel_transfer(&first);
+        let mut reports = HashMap::new();
+        for _ in 0..3 {
+            let report = tokio::time::timeout(timeout, recv.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            reports.insert(report["transfer_id"].as_str().unwrap().to_owned(), report);
+        }
+        assert_eq!(reports[&first]["status"], "cancelled");
+        assert_eq!(reports[&second]["error"], "open failed");
+        assert_eq!(reports[&third]["error"], "not connected");
+        assert_eq!(Arc::strong_count(&owner), 1);
+        assert!(lock(&files.transfers).is_empty());
+    }
 
     #[test]
     fn verified_counts_are_reported_apart() {

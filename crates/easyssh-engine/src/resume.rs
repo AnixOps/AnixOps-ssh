@@ -152,20 +152,33 @@ impl Journal {
         found
     }
 
-    /// Forgets a record; a local temporary file goes with it.
+    /// Forgets a record only once its local temporary file is gone.
     pub fn discard_local(&self, entry: &Entry) {
-        self.remove(&entry.host, entry.upload, &entry.local, &entry.remote);
-        if !entry.upload {
-            let _ = std::fs::remove_file(&entry.part);
+        let _ = self.try_discard_local(entry);
+    }
+
+    /// Retain the record on failure so a retry can finish cleaning up. A
+    /// missing file is already gone (including on retry after a crash).
+    pub(crate) fn try_discard_local(&self, entry: &Entry) -> std::io::Result<()> {
+        fn remove(path: &Path) -> std::io::Result<()> {
+            match std::fs::remove_file(path) {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                other => other,
+            }
         }
+        if !entry.upload {
+            remove(Path::new(&entry.part))?;
+        }
+        remove(&self.file(&entry.host, entry.upload, &entry.local, &entry.remote))
     }
 
     /// Drops records untouched for [`STALE_AFTER`]. Returns how many.
     pub fn sweep(&self, now: u64) -> usize {
         let mut dropped = 0;
         for entry in self.all() {
-            if now.saturating_sub(entry.updated) >= STALE_AFTER.as_secs() {
-                self.discard_local(&entry);
+            if now.saturating_sub(entry.updated) >= STALE_AFTER.as_secs()
+                && self.try_discard_local(&entry).is_ok()
+            {
                 dropped += 1;
             }
         }
@@ -243,6 +256,23 @@ mod tests {
         assert!(part.exists());
         assert_eq!(journal.sweep(1000 + STALE_AFTER.as_secs()), 1);
         assert!(!part.exists());
+        assert!(journal.all().is_empty());
+    }
+
+    #[test]
+    fn failed_cleanup_keeps_the_journal_even_during_a_sweep() {
+        let dir = tempfile::tempdir().unwrap();
+        let journal = Journal::open(dir.path().join("journal"));
+        let part = dir.path().join(".a.easyssh-part");
+        let e = entry(0, &part);
+        journal.save(&e);
+        // A directory forces remove_file to fail even under a privileged CI account.
+        std::fs::create_dir(&part).unwrap();
+        assert!(journal.try_discard_local(&e).is_err());
+        assert_eq!(journal.sweep(STALE_AFTER.as_secs()), 0);
+        assert_eq!(journal.all().as_slice(), std::slice::from_ref(&e));
+        std::fs::remove_dir(&part).unwrap();
+        journal.try_discard_local(&e).unwrap();
         assert!(journal.all().is_empty());
     }
 

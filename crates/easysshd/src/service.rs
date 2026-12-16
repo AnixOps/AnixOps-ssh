@@ -1,6 +1,8 @@
 //! The daemon's command dispatcher: validated protocol commands in, replies
 //! and events out. See `easyssh-proto` for the contract.
 
+mod file_route;
+
 use crate::agent::validate_agent_socket;
 use crate::askpass::{Hub, Prompt};
 use crate::engine::interact::Broadcast;
@@ -1257,12 +1259,23 @@ impl Daemon {
                     Ok(Value::Null)
                 })
             }
+            "files.resolve" => {
+                let p: proto::FilesResolveParams = parse(payload)?;
+                let me = self.upgrade()?;
+                self.background(outbox, req_id, async move {
+                    let structured = match me.file_route(&p.host_id).await {
+                        Ok(_) => true,
+                        Err(why) if why.code == "wrong_engine" => false,
+                        Err(why) => return Err(why),
+                    };
+                    Ok(json!({"structured": structured}))
+                })
+            }
             "sftp.open" => {
                 let p: proto::SftpOpenParams = parse(payload)?;
                 let me = self.upgrade()?;
                 self.background(outbox, req_id, async move {
-                    let plan = me.russh_plan(&p.host_id).await?;
-                    let (sftp, lease) = me.engine.open_sftp(&plan).await.map_err(ssh_shared)?;
+                    let (sftp, lease) = me.file_route(&p.host_id).await?.open(&me.engine).await?;
                     let (sftp_id, home) = me
                         .engine
                         .files
@@ -1333,6 +1346,7 @@ impl Daemon {
                     p.remote_path.clone(),
                     p.recursive.unwrap_or(false),
                     engine::files::Options {
+                        expected: None,
                         resume: p.resume.unwrap_or(false),
                         verify: p.verify.unwrap_or(false),
                     },
@@ -1345,17 +1359,37 @@ impl Daemon {
                 let me = self.upgrade()?;
                 let broadcast = self.broadcaster();
                 self.background(outbox, req_id, async move {
-                    let plan = me.russh_plan(&p.host_id).await?;
+                    let route = me.file_route(&p.host_id).await?;
+                    let pool_key = route.pool_key();
                     let upload = serde_json::to_value(p.direction).ok() == Some(json!("upload"));
+                    let expected = match p.expected_remote.as_deref() {
+                        None => None,
+                        Some(value)
+                            if upload
+                                && !p.resume.unwrap_or(false)
+                                && !p.recursive.unwrap_or(false) =>
+                        {
+                            Some(engine::files::ExpectedRemote::parse(value).ok_or_else(|| {
+                                fail("invalid_command", "invalid expected remote digest")
+                            })?)
+                        }
+                        Some(_) => {
+                            return Err(fail(
+                                "invalid_command",
+                                "editor checks require one unresumed upload",
+                            ))
+                        }
+                    };
                     let leasing = me.clone();
-                    let open: engine::files::Opener = Box::pin(async move {
-                        leasing
-                            .engine
-                            .open_sftp(&plan)
-                            .await
-                            .map_err(|error| error.to_string())
-                    });
-                    let (id, queued) = me.engine.files.start_queued_transfer_with(
+                    let open: engine::files::Opener<Box<dyn engine::files::FileTransport>> =
+                        Box::pin(async move {
+                            route
+                                .open(&leasing.engine)
+                                .await
+                                .map_err(|error| error.message)
+                        });
+                    let (id, queued) = me.engine.files.start_queued_transfer_on(
+                        &pool_key,
                         &p.host_id,
                         open,
                         upload,
@@ -1363,6 +1397,7 @@ impl Daemon {
                         p.remote_path.clone(),
                         p.recursive.unwrap_or(false),
                         engine::files::Options {
+                            expected,
                             resume: p.resume.unwrap_or(false),
                             verify: p.verify.unwrap_or(false),
                         },
@@ -1400,14 +1435,12 @@ impl Daemon {
                 );
                 let me = self.upgrade()?;
                 self.background(outbox, req_id, async move {
-                    // Temporary files on the server need a file session;
-                    // when there is none the records still go.
-                    let mut opened = None;
-                    if upload && !found.is_empty() {
-                        if let Ok(plan) = me.russh_plan(&p.host_id).await {
-                            opened = me.engine.open_sftp(&plan).await.ok();
-                        }
-                    }
+                    // A missing connection is not evidence that a remote part is gone.
+                    let opened = if upload && !found.is_empty() {
+                        Some(me.file_route(&p.host_id).await?.open(&me.engine).await?)
+                    } else {
+                        None
+                    };
                     let removed = me
                         .engine
                         .files
@@ -1416,6 +1449,12 @@ impl Daemon {
                     if let Some((sftp, _)) = opened {
                         let _ = sftp.close().await;
                     }
+                    if removed != found.len() {
+                        return Err(fail(
+                            "discard_failed",
+                            "some partial files could not be removed",
+                        ));
+                    }
                     Ok(json!({"removed": removed}))
                 })
             }
@@ -1423,14 +1462,13 @@ impl Daemon {
                 let p: proto::TransferVerifyParams = parse(payload)?;
                 let me = self.upgrade()?;
                 self.background(outbox, req_id, async move {
-                    let plan = me.russh_plan(&p.host_id).await?;
-                    let lease = me
-                        .engine
-                        .lease(&plan, None)
-                        .await
-                        .map_err(|e| fail("connect_failed", e.to_string()))?;
+                    let verifier = me
+                        .file_route(&p.host_id)
+                        .await?
+                        .verifier(&me.engine)
+                        .await?;
                     let checked = engine::files::check_file(
-                        &lease,
+                        verifier.as_ref(),
                         std::path::Path::new(&p.local_path),
                         &p.remote_path,
                     )
@@ -1560,8 +1598,7 @@ impl Daemon {
         F: FnOnce(Arc<engine::files::SftpEntry>) -> Fut,
         Fut: Future<Output = Result<T, SshError>>,
     {
-        let plan = self.russh_plan(host_id).await?;
-        let (sftp, lease) = self.engine.open_sftp(&plan).await.map_err(ssh_shared)?;
+        let (sftp, lease) = self.file_route(host_id).await?.open(&self.engine).await?;
         let (sftp_id, _home) = self
             .engine
             .files
@@ -1607,7 +1644,7 @@ impl Daemon {
                     && s.host_id() == Some(host_id)
                     && s.engine().is_some_and(|(engine, _)| engine == "openssh")
             })
-            .filter_map(|s| monitor_ssh::control_path(&self.key_dir_root, s.id()))
+            .filter_map(|s| s.master_for(connection))
             .collect();
         for control in controls {
             match monitor_ssh::run(connection, &control, command).await {
@@ -1861,6 +1898,7 @@ impl Daemon {
             .and_then(|_| monitor_ssh::control_path(&self.key_dir_root, &id))
             // ssh cannot create the socket's directory; without it, skip -M.
             .filter(|path| monitor_ssh::prepare_dir(path));
+        let master = connection.clone().zip(control.clone());
         let exit_log = self.log.clone();
         let exit_hub = self.askpass.clone();
         let (askpass_env, askpass_context) = match askpass {
@@ -1911,7 +1949,12 @@ impl Daemon {
         .map_err(|e| fail("internal", e.to_string()))
         .and_then(|result| result);
         match session {
-            Ok(session) => Ok(session),
+            Ok(session) => {
+                if let Some((connection, path)) = master {
+                    session.bind_master(&connection, path);
+                }
+                Ok(session)
+            }
             Err(failure) => {
                 if let Some(context) = &askpass_context {
                     unbind_hub.unbind_process(context);

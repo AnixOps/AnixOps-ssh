@@ -1,5 +1,5 @@
-//! File pane commands: browsing through a long-lived `sftp` per pane, and
-//! transfers in their own `sftp` processes so each can be cancelled.
+//! The daemon provides structured SFTP over a shared SSH connection. The
+//! standalone OpenSSH CLI uses one `sftp` per pane and one per transfer.
 
 use crate::daemon::{self, DaemonState};
 use crate::{askpass, hosts};
@@ -147,7 +147,7 @@ fn reap(child: &mut Child) {
     let _ = child.wait();
 }
 
-/// Transfers the daemon runs (built-in engine): where their events go.
+/// Transfers the daemon runs: where their events go.
 #[derive(Default)]
 struct RemoteTransfers {
     channels: HashMap<String, Channel<TransferEvent>>,
@@ -192,6 +192,18 @@ fn is_final(event: &TransferEvent) -> bool {
     )
 }
 
+/// Returns whether the transfer was already finished when it was registered.
+fn replay_early(events: Vec<TransferEvent>, mut send: impl FnMut(TransferEvent)) -> bool {
+    for event in events {
+        let finished = is_final(&event);
+        send(event);
+        if finished {
+            return true;
+        }
+    }
+    false
+}
+
 /// Delivers a daemon transfer event to the pane that started it.
 pub fn remote_event(app: &AppHandle, transfer_id: &str, event: TransferEvent) {
     let files = app.state::<Files>();
@@ -218,6 +230,18 @@ fn daemon_link(daemon: &DaemonState) -> Result<easysshd::link::Link, String> {
     daemon
         .link()
         .ok_or_else(|| "the connection to the session daemon was lost".to_owned())
+}
+
+/// The standalone client has no access to the app's proxy or resume journal.
+/// Refuse before spawning a process or touching the destination.
+fn check_cli(connection: &easyssh_core::Connection, resume: bool) -> Result<(), String> {
+    if let Some(proxy) = &connection.proxy {
+        return Err(OpenSshError::ProxyUnsupported(proxy.display()).to_string());
+    }
+    if resume {
+        return Err("The standalone sftp client cannot resume transfers. Reconnect the terminal and try again.".to_owned());
+    }
+    Ok(())
 }
 
 /// `ls -l` style permissions from an SFTP entry.
@@ -337,28 +361,26 @@ pub async fn sftp_open(
     daemon: State<'_, DaemonState>,
     host_id: String,
 ) -> Result<OpenedFiles, String> {
-    // Hosts on the built-in engine browse through the daemon, on the
-    // connection the terminal already has.
-    if let Some(link) = daemon::russh_link(&daemon, &host_id).await {
-        match link
+    if let Some(link) = daemon::files_link(&daemon, &host_id).await? {
+        let answer = link
             .request("sftp.open", json!({ "host_id": host_id }))
             .await
-        {
-            Ok(answer) => {
-                let id = answer["sftp_id"].as_str().unwrap_or_default().to_owned();
-                let home = answer["home"].as_str().unwrap_or("/").to_owned();
-                files
-                    .remote_sessions
-                    .lock()
-                    .map_err(lock_error)?
-                    .insert(id.clone());
-                return Ok(OpenedFiles { id, home });
-            }
-            Err(error) if daemon::use_openssh(&error) => {}
-            Err(error) => return Err(error.message),
-        }
+            .map_err(|error| error.message)?;
+        let id = answer["sftp_id"]
+            .as_str()
+            .filter(|id| !id.is_empty())
+            .ok_or("invalid sftp.open response")?
+            .to_owned();
+        let home = answer["home"].as_str().unwrap_or("/").to_owned();
+        files
+            .remote_sessions
+            .lock()
+            .map_err(lock_error)?
+            .insert(id.clone());
+        return Ok(OpenedFiles { id, home });
     }
     let connection = hosts::connection(&host_id)?;
+    check_cli(&connection, false)?;
     let env = askpass::env_for(&app, &connection.name, Some(&connection.id))?;
     let session = blocking(move || {
         SftpSession::connect(&OpenSsh, &connection, &env).map_err(|error| error.to_string())
@@ -544,9 +566,28 @@ pub struct StartedTransfer {
     remote: String,
     /// Waits for others of the same host to finish first.
     queued: bool,
-    /// A failed or cancelled try can be continued (the built-in engine) and
-    /// its file can be checked with SHA-256.
+    /// The daemon can continue a failed try and check SHA-256.
     resumable: bool,
+}
+
+const CLI_VERIFY_DETAIL: &str = "the standalone sftp client cannot verify SHA-256";
+
+/// Match the daemon's event order: the result of a requested check is
+/// visible before the transfer is marked done, even if no check was possible.
+fn cli_success(verify: bool, mut send: impl FnMut(TransferEvent)) {
+    if verify {
+        send(TransferEvent::Verify {
+            status: "unavailable".to_owned(),
+            files: 0,
+            skipped_verified: 0,
+            unverified: 0,
+            path: None,
+            local_sha256: None,
+            remote_sha256: None,
+            detail: Some(CLI_VERIFY_DETAIL.to_owned()),
+        });
+    }
+    send(TransferEvent::Done);
 }
 
 /// Uploads `local` into the remote directory `remote`, or downloads the
@@ -564,9 +605,11 @@ pub async fn transfer_start(
     local: Option<String>,
     resume: Option<bool>,
     verify: Option<bool>,
+    expected_remote: Option<String>,
     events: Channel<TransferEvent>,
 ) -> Result<StartedTransfer, String> {
     let resume = resume.unwrap_or(false);
+    let verify = verify.unwrap_or(false);
     let (local, remote) = if upload {
         let local = PathBuf::from(local.ok_or("no local file was given")?);
         let name = local
@@ -596,51 +639,56 @@ pub async fn transfer_start(
         };
         (target, remote)
     };
-    if let Some(link) = daemon::russh_link(&daemon, &host_id).await {
+    if let Some(link) = daemon::files_link(&daemon, &host_id).await? {
         // Joins the host's transfer queue in the daemon: a few transfers run
         // at once on shared file sessions, the rest wait their turn.
-        match link
-            .request(
-                "transfer.enqueue",
-                json!({
-                    "host_id": host_id,
-                    "direction": if upload { "upload" } else { "download" },
-                    "local_path": local.to_string_lossy(),
-                    "remote_path": remote,
-                    "recursive": true,
-                    "resume": resume,
-                    "verify": verify.unwrap_or(false),
-                }),
-            )
-            .await
-        {
-            Ok(started) => {
-                let id = started["transfer_id"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .to_owned();
-                let queued = started["queued"].as_bool().unwrap_or(false);
-                let early = {
-                    let mut transfers = files.remote_transfers.lock().map_err(lock_error)?;
-                    transfers.channels.insert(id.clone(), events.clone());
-                    transfers.early.remove(&id).unwrap_or_default()
-                };
-                for event in early {
-                    remote_event(&app, &id, event);
-                }
-                return Ok(StartedTransfer {
-                    id,
-                    local: local.to_string_lossy().into_owned(),
-                    remote,
-                    queued,
-                    resumable: true,
-                });
-            }
-            Err(error) if daemon::use_openssh(&error) => {}
-            Err(error) => return Err(error.message),
+        let mut payload = json!({
+            "host_id": host_id,
+            "direction": if upload { "upload" } else { "download" },
+            "local_path": local.to_string_lossy(),
+            "remote_path": remote,
+            "recursive": expected_remote.is_none(),
+            "resume": resume,
+            "verify": verify,
+        });
+        // Omit the optional field for ordinary jobs, including on older daemons.
+        // A guarded save must be rejected if the daemon cannot check it.
+        if let Some(expected) = expected_remote {
+            payload["expected_remote"] = json!(expected);
         }
+        let started = link
+            .request("transfer.enqueue", payload)
+            .await
+            .map_err(|error| error.message)?;
+        let id = started["transfer_id"]
+            .as_str()
+            .filter(|id| !id.is_empty())
+            .ok_or("invalid transfer.enqueue response")?
+            .to_owned();
+        let queued = started["queued"].as_bool().unwrap_or(false);
+        let mut transfers = files.remote_transfers.lock().map_err(lock_error)?;
+        // Drain early events before exposing the channel. Otherwise a
+        // concurrent completion can overtake an earlier verification.
+        let early = transfers.early.remove(&id).unwrap_or_default();
+        let finished = replay_early(early, |event| {
+            let _ = events.send(event);
+        });
+        if !finished {
+            transfers.channels.insert(id.clone(), events);
+        }
+        return Ok(StartedTransfer {
+            id,
+            local: local.to_string_lossy().into_owned(),
+            remote,
+            queued,
+            resumable: true,
+        });
     }
     let connection = hosts::connection(&host_id)?;
+    if expected_remote.is_some() {
+        return Err("The shared connection closed. Reconnect before saving this edit.".to_owned());
+    }
+    check_cli(&connection, resume)?;
     let env = askpass::env_for(&app, &connection.name, Some(&connection.id))?;
     let gate = files.gate(&host_id);
     let id = next_id();
@@ -744,7 +792,12 @@ pub async fn transfer_start(
         let event = watch(&transfer, &local_path, upload, &events);
         gate.leave();
         let event = match event {
-            Ok(()) => TransferEvent::Done,
+            Ok(()) => {
+                cli_success(verify, |event| {
+                    let _ = events.send(event);
+                });
+                return;
+            }
             Err(_) if transfer.cancelled.load(Ordering::Relaxed) => {
                 if !upload {
                     remove_partial(&local_path);
@@ -773,8 +826,7 @@ pub async fn transfer_start(
         local: local.to_string_lossy().into_owned(),
         remote,
         queued,
-        // The `sftp` program writes straight to the final name and has no
-        // record of what it started from, so a try cannot be continued.
+        // The standalone client does not maintain a resume journal.
         resumable: false,
     })
 }
@@ -794,8 +846,7 @@ fn final_remote(upload: bool, remote: &str, local: Option<&str>) -> Result<Strin
 }
 
 /// Do partial files of an earlier try of this transfer exist? Reports
-/// `{found, files, bytes, size, localPath}`; nothing is found for a host on
-/// the OpenSSH engine.
+/// `{found, files, bytes, size, localPath}`. Only structured SFTP can resume.
 #[tauri::command]
 pub async fn transfer_partial(
     daemon: State<'_, DaemonState>,
@@ -804,7 +855,7 @@ pub async fn transfer_partial(
     remote: String,
     local: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    let Some(link) = daemon::russh_link(&daemon, &host_id).await else {
+    let Some(link) = daemon::files_link(&daemon, &host_id).await? else {
         return Ok(json!({ "found": false }));
     };
     let remote = final_remote(upload, &remote, local.as_deref())?;
@@ -820,8 +871,11 @@ pub async fn transfer_partial(
         )
         .await
         .map_err(|error| error.message)?;
+    let found = answer["found"]
+        .as_bool()
+        .ok_or("invalid transfer.partial response")?;
     Ok(json!({
-        "found": answer["found"].as_bool().unwrap_or(false),
+        "found": found,
         "files": answer["files"].as_u64().unwrap_or(0),
         "bytes": answer["bytes"].as_u64().unwrap_or(0),
         "size": answer["size"].as_u64().unwrap_or(0),
@@ -838,21 +892,25 @@ pub async fn transfer_discard(
     remote: String,
     local: Option<String>,
 ) -> Result<(), String> {
-    let Some(link) = daemon::russh_link(&daemon, &host_id).await else {
-        return Ok(());
+    let Some(link) = daemon::files_link(&daemon, &host_id).await? else {
+        return Err("The standalone sftp client cannot discard a partial transfer. Reconnect the terminal and try again.".to_owned());
     };
     let remote = final_remote(upload, &remote, local.as_deref())?;
-    link.request(
-        "transfer.discard",
-        json!({
-            "host_id": host_id,
-            "direction": if upload { "upload" } else { "download" },
-            "local_path": if upload { local } else { None },
-            "remote_path": remote,
-        }),
-    )
-    .await
-    .map_err(|error| error.message)?;
+    let answer = link
+        .request(
+            "transfer.discard",
+            json!({
+                "host_id": host_id,
+                "direction": if upload { "upload" } else { "download" },
+                "local_path": if upload { local } else { None },
+                "remote_path": remote,
+            }),
+        )
+        .await
+        .map_err(|error| error.message)?;
+    answer["removed"]
+        .as_u64()
+        .ok_or("invalid transfer.discard response")?;
     Ok(())
 }
 
@@ -869,11 +927,11 @@ pub async fn transfer_verify(
     if Path::new(&local).is_dir() {
         return Err("only a single file can be checked".to_owned());
     }
-    let Some(link) = daemon::russh_link(&daemon, &host_id).await else {
+    let Some(link) = daemon::files_link(&daemon, &host_id).await? else {
         return Ok(json!({
             "status": "unavailable",
             "files": 0,
-            "detail": "the host uses the OpenSSH engine",
+            "detail": CLI_VERIFY_DETAIL,
         }));
     };
     link.request(
@@ -1044,9 +1102,55 @@ fn unique_download_path(name: &str) -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        mode_string, name_is_free, newest_file, remote_file, remove_partial, safe_file_name, Gate,
-        RemoteFileKind, Slot,
+        check_cli, cli_success, mode_string, name_is_free, newest_file, remote_file,
+        remove_partial, replay_early, safe_file_name, Gate, RemoteFileKind, Slot, TransferEvent,
+        CLI_VERIFY_DETAIL,
     };
+
+    #[test]
+    fn the_standalone_client_never_restarts_a_resume_or_bypasses_a_proxy() {
+        let mut host = easyssh_core::Connection::alias("example", "example");
+        assert!(check_cli(&host, false).is_ok());
+        assert!(check_cli(&host, true).unwrap_err().contains("resume"));
+        host.proxy = Some(easyssh_core::ProxySettings {
+            kind: easyssh_core::ProxyKind::Socks5,
+            host: "localhost".into(),
+            port: 1080,
+            username: None,
+        });
+        assert!(check_cli(&host, false).unwrap_err().contains("proxy"));
+    }
+
+    #[test]
+    fn the_standalone_client_reports_an_unavailable_check_before_completion() {
+        let mut events = Vec::new();
+        cli_success(true, |event| {
+            events.push(serde_json::to_value(event).unwrap())
+        });
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0]["kind"], "verify");
+        assert_eq!(events[0]["status"], "unavailable");
+        assert_eq!(events[0]["files"], 0);
+        assert_eq!(events[0]["detail"], CLI_VERIFY_DETAIL);
+        assert_eq!(events[1]["kind"], "done");
+        let mut unchecked = Vec::new();
+        cli_success(false, |event| unchecked.push(event));
+        assert!(matches!(unchecked.as_slice(), [TransferEvent::Done]));
+    }
+
+    #[test]
+    fn early_events_reach_the_pane_in_order_even_when_already_finished() {
+        let mut delivered = Vec::new();
+        assert!(replay_early(
+            vec![TransferEvent::Started, TransferEvent::Done],
+            |event| delivered.push(event),
+        ));
+        assert!(matches!(
+            delivered.as_slice(),
+            [TransferEvent::Started, TransferEvent::Done]
+        ));
+        assert!(!replay_early(vec![TransferEvent::Started], |_| {}));
+    }
 
     #[test]
     fn a_slot_is_released_on_early_return() {
