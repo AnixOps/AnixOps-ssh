@@ -5,31 +5,26 @@
 
 # AnixOps SSH
 
-A clean, Termius-style SSH client for the OpenSSH already on your computer.
-Hosts on the left, sessions in tabs, files beside the terminal, and nothing
-you do not need.
+A local-first SSH client for desktop and mobile. Open a terminal, browse
+files and manage tunnels with a shared login on the built-in engine.
+The desktop app can use your system OpenSSH for compatibility.
 
 [Website](https://anixops.com/ssh) · [中文使用指南](docs/guide.zh-CN.md) · [Download](https://github.com/AnixOps/EasySSH/releases/latest) · [Try the UI in a browser](https://anixops.github.io/EasySSH/) (sample data, no connections)
 
 ![Terminal tabs with the host list](docs/screenshots/terminal-dark.png)
 
-## Why another SSH client
+## How it connects
 
-AnixOps SSH never implements the SSH protocol. Every session runs your own
-`ssh` (passwords and keys are optional and stay encrypted, see
-[Security boundary](#security-boundary)), so `~/.ssh/config`,
-`ProxyJump`, `known_hosts`, the system SSH agent and the 1Password SSH agent
-work exactly as they do in your terminal. Hosts can also connect through an outbound SOCKS5 or HTTP CONNECT proxy (built-in engine only; the OpenSSH engine refuses rather than connect directly). The app adds the parts a terminal
-lacks: an organised host list, tabs, a file pane, snippets and tunnels.
+The built-in russh engine is the default. The desktop app honours an
+explicit OpenSSH choice and uses system OpenSSH when a host needs features
+such as a certificate, ProxyCommand or X11. The tab tooltip shows the engine
+and the reason. A proxy set in the app (SOCKS5 or HTTP CONNECT) requires the
+built-in engine. A conflicting OpenSSH selection is refused to avoid a direct
+connection. Password and private key storage is optional. See
+[Security boundary](#security-boundary) for how each engine uses saved keys.
 
-## Where it is going
-
-Version 2 turns the app into a local-first, end-to-end encrypted home for
-hosts, keys and sessions, with an optional open-source sync server for
-yourself or a team. The plan is in
-[docs/architecture-v2.md](docs/architecture-v2.md) and
-[ROADMAP.md](ROADMAP.md). Until it ships, everything below describes the
-current 1.x app.
+The [roadmap](ROADMAP.md) and [module boundaries](docs/module-boundaries.md)
+describe the architecture and its CI checks.
 
 ## Features
 
@@ -148,8 +143,8 @@ transfer). trzsz is not supported yet.
   keys only you hold. The encryption key is a random 32-byte device key in the
   OS keychain (Keychain, Credential Manager or Secret Service). The record id
   and field are bound into every ciphertext, so a value cannot be moved to
-  another host or field. Plaintext is never written to disk or to logs and is
-  zeroized in memory after use. Secrets are never exported, never put in Git
+  another host or field. The OpenSSH private-key
+  exception is described below. Secrets are never exported, never put in Git
   sync and never leave the machine.
 - **Without a vault passphrase the vault is protected by the OS keychain
   only**: any program running as you that can read your keychain can read the

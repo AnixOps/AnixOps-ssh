@@ -87,6 +87,9 @@ jobs:
       - name: Install
         run: mkdir -p logs && npm ci 2>&1 | tee logs/npm-install.log
         shell: bash -o pipefail {0}
+      - name: Check frontend and Rust module boundaries
+        run: npm run check:boundaries 2>&1 | tee logs/module-boundaries.log
+        shell: bash -o pipefail {0}
       - name: Typecheck and build
         run: npm run build 2>&1 | tee logs/frontend-build.log
         shell: bash -o pipefail {0}
