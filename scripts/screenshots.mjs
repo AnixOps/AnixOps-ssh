@@ -34,6 +34,15 @@ const scenes = [
   // The app's own right-click menus (never the web view's), at the narrowest window.
   { name: "menu-terminal", query: "", size: { width: 860, height: 520 }, open: ["prod-web-01"], type: ["ls"], rightClick: { css: ".xterm-screen", at: { x: 0.95, y: 0.7 } } },
   { name: "menu-tab", query: "", size: { width: 860, height: 520 }, open: ["prod-db", "staging-api"], rightClick: { role: "tab", name: "prod-db" } },
+  // Command marks, timestamps and the toolbelt. `integration=1` makes the preview's shell report prompts,
+  // exit codes and folders like the integration script; `make` takes a moment and fails.
+  { name: "marks", query: "integration=1", open: ["prod-web-01"], type: ["ls", "cd /srv/app", "nosuch", "df -h", "make"], wait: 1700 },
+  { name: "marks-timestamps", query: "integration=1", open: ["prod-web-01"], type: ["ls", "cd /srv/app", "nosuch", "df -h", "make"], wait: 1700, palette: { zh: "显示时间戳", en: "Show timestamps" } },
+  { name: "toolbelt-history", query: "integration=1", open: ["prod-web-01"], type: ["ls", "cd /srv/app", "nosuch", "df -h", "make"], wait: 1700, toolbelt: "history" },
+  { name: "toolbelt-dirs", query: "integration=1", open: ["prod-web-01"], type: ["ls", "cd /srv/app", "cd /var/log", "cd ..", "cd /etc/nginx"], wait: 600, toolbelt: "dirs" },
+  { name: "toolbelt-sidebar", query: "integration=1", open: ["prod-web-01"], type: ["ls", "nosuch", "make"], wait: 1700, toolbelt: "history", sidebar: true },
+  { name: "toolbelt-setup", query: "", open: ["prod-web-01"], type: ["ls"], toolbelt: "history" },
+  { name: "menu-command", query: "integration=1", open: ["prod-web-01"], type: ["df -h"], rightClickToken: "/dev/vda1" },
   { name: "broadcast-production", query: "", size: { width: 860, height: 520 }, open: ["staging-api", "prod-db"], keys: "Control+Shift+B" },
   { name: "menu-host", query: "", size: { width: 860, height: 520 }, rightClick: { role: "button", name: "prod-web-01" } },
   { name: "menu-field", query: "lang=en", size: { width: 860, height: 520 }, search: "prod", rightClick: { role: "textbox" } },
@@ -262,6 +271,23 @@ async function playScene(context, scene, { en = false } = {}) {
   }
   // The monitor samples every 3 s; its charts need a few points.
   if (scene.wait) await page.waitForTimeout(scene.wait);
+  if (scene.palette) {
+    await page.keyboard.press("Control+Shift+K");
+    await page.keyboard.type(en ? scene.palette.en : scene.palette.zh);
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(300);
+  }
+  // The sidebar back beside the terminal (a session hides it), then the toolbelt.
+  if (scene.sidebar) {
+    await page.keyboard.press("Control+Shift+S");
+    await page.waitForTimeout(400);
+  }
+  if (scene.toolbelt) {
+    await page.keyboard.press("Control+Shift+J");
+    await page.locator("[data-toolbelt]").waitFor();
+    if (scene.toolbelt === "dirs") await page.getByRole("radio", { name: name("最近目录") }).click();
+    await page.waitForTimeout(300);
+  }
   if (scene.search) await page.getByRole("textbox").first().fill(scene.search);
   if (scene.nav) await page.getByRole("button", { name: name(scene.nav) }).click();
   if (scene.section) await page.locator(`[data-settings-nav="${scene.section}"]`).click();

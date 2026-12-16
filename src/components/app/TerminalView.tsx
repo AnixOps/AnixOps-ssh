@@ -5,7 +5,7 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { Cable, CaseSensitive, ChevronDown, ChevronUp, ClipboardPaste, Copy, Eraser, FolderOpen, LoaderCircle, Pencil, Regex, RotateCw, Search, SquareArrowOutUpRight, TextSelect, Unplug, WholeWord, X } from "lucide-react";
+import { Cable, CaseSensitive, ChevronDown, ChevronUp, ClipboardCopy, ClipboardPaste, Copy, Eraser, FolderOpen, LoaderCircle, Pencil, Regex, RotateCw, Search, SquareArrowOutUpRight, TextSelect, Unplug, WholeWord, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CompletionPopup, type PopupPlacement } from "@/components/app/CompletionPopup";
@@ -51,6 +51,8 @@ import { createPathLister } from "@/lib/completion/remotePaths";
 import { commandNames, loadSpec } from "@/lib/completion/specs";
 import { lastLines } from "@/lib/terminalText";
 import { useDrivenBy } from "@/lib/mcpDriven";
+import { copyCommand, copyOutput } from "@/lib/commandActions";
+import { hostKeyOf, recordDir } from "@/lib/recentDirs";
 import { attachShellIntegration, type ShellIntegrationHandle } from "@/lib/shellIntegration/attach";
 import { attachSessionAlerts, type SessionAlerts } from "@/lib/triggers/session";
 import type { TabActivity } from "@/lib/tabStatus";
@@ -187,6 +189,8 @@ export function TerminalView({
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   /** The token under a right-click, whose actions lead the menu. */
   const [smart, setSmart] = useState<SmartToken | null>(null);
+  /** The command whose prompt or output was right-clicked (shell integration). */
+  const [commandHit, setCommandHit] = useState<number | null>(null);
   /** Copy mode: the keyboard cursor's box in the pane, null while it is off. */
   const [copyUi, setCopyUi] = useState<{ selecting: boolean; cursor: { left: number; top: number; width: number; height: number } | null } | null>(null);
   /** What the find bar's Enter does in copy mode: the search direction `/` or `?` chose. */
@@ -316,7 +320,18 @@ export function TerminalView({
     alertsRef.current = alerts;
     const onWindowFocus = () => activeRef.current && alerts.attend();
     window.addEventListener("focus", onWindowFocus);
-    const integration = attachShellIntegration(terminal, lineSource, (event) => alerts.integrationEvent(event));
+    const integration = attachShellIntegration(
+      terminal,
+      lineSource,
+      (event) => alerts.integrationEvent(event),
+      { marks: settings().terminalCommandMarks, timestamps: settings().terminalTimestamps },
+    );
+    // The folders this host's terminals visit, for the toolbelt's recent list.
+    let lastDir: string | undefined;
+    lineSource.onChange(() => {
+      const dir = lineSource.cwd();
+      if (dir && dir !== lastDir) recordDir(hostKeyOf(hostId), (lastDir = dir));
+    });
     // The files pane can follow this terminal's folder.
     const cwdOwner = Symbol("terminal");
     if (hostId) {
@@ -738,6 +753,10 @@ export function TerminalView({
     };
     container.addEventListener("mouseup", onSmartClick);
     const smartMenu = (event: MouseEvent) => {
+      // The command under the pointer, for "copy this command's output".
+      const grid = container.querySelector<HTMLElement>(".xterm-screen")?.getBoundingClientRect();
+      const row = grid ? Math.floor((event.clientY - grid.top) / (grid.height / terminal.rows)) : -1;
+      setCommandHit(row >= 0 && row < terminal.rows ? integration.commandAtLine(terminal.buffer.active.viewportY + row) : null);
       // Selected text keeps the plain menu (its Copy is the selection's).
       if (terminal.hasSelection() || settings().terminalRightClick === "paste") return setSmart(null);
       if (terminal.modes.mouseTrackingMode !== "none" && !event.shiftKey && !(isMac && event.altKey)) return setSmart(null);
@@ -944,6 +963,7 @@ export function TerminalView({
       focus: () => terminal.focus(),
       setAlertNext: (on) => alerts.setAlertNext(on),
       toggleCopyMode: () => (copy ? exitCopyMode() : enterCopyMode()),
+      commands: integration,
       busy() {
         if (!sessionRef.current) return null;
         const command = integrationRef.current?.running();
@@ -989,6 +1009,7 @@ export function TerminalView({
       Object.assign(terminal.options, liveTerminalOptions(next, terminalFont()));
       applyRenderer(next.terminalLigatures);
       images.apply(next.terminalInlineImages);
+      integration.display({ marks: next.terminalCommandMarks, timestamps: next.terminalTimestamps });
       updateTheme();
       if (container.clientWidth > 0) fit.fit();
     });
@@ -1119,6 +1140,7 @@ export function TerminalView({
   const closeMenu = useCallback(() => {
     setMenuAt(null);
     setSmart(null);
+    setCommandHit(null);
     terminalRef.current?.focus();
   }, []);
   /** What the token under the right-click offers (iTerm2's smart selection actions). */
@@ -1147,6 +1169,18 @@ export function TerminalView({
     }
     return entries.length > 0 ? [...entries, "separator"] : [];
   })();
+  /** What a right-click inside a command's prompt or output offers (iTerm2 marks). */
+  const commandItems: MenuEntry[] = (() => {
+    const commands = terminalFor(tabKey)?.commands;
+    if (commandHit === null || !commands) return [];
+    return [
+      "separator",
+      { key: "cmd-output", label: t.commandCopyOutput, icon: <ClipboardCopy />, onSelect: () => void copyOutput(commands, commandHit).catch(console.error) },
+      { key: "cmd-select", label: t.commandSelectOutput, icon: <TextSelect />, onSelect: () => void commands.selectOutput(commandHit) },
+      { key: "cmd-copy", label: t.commandCopy, icon: <Copy />, onSelect: () => void copyCommand(commands, commandHit).catch(console.error) },
+      "separator",
+    ];
+  })();
   const menuItems: MenuEntry[] = [
     ...smartItems,
     {
@@ -1170,6 +1204,7 @@ export function TerminalView({
       icon: <TextSelect />,
       onSelect: () => terminalRef.current?.selectAll(),
     },
+    ...commandItems,
     {
       key: "find",
       label: t.find,
@@ -1192,7 +1227,7 @@ export function TerminalView({
           link layer covers the whole screen); kept inside their own stacking
           context, every card below (session ended, reconnecting, paste) sits
           above them and gets its clicks. */}
-      <div ref={containerRef} className={`absolute top-2 left-3 isolate ${broadcast ? "bottom-9" : "bottom-2"}`}
+      <div ref={containerRef} className={`absolute top-2 right-3 left-3 isolate ${broadcast ? "bottom-9" : "bottom-2"}`}
       />
       {broadcast && <BroadcastBadge scope={broadcast} />}
       {split === "inactive" && <div aria-hidden data-pane-dim className="pointer-events-none absolute inset-0 z-sticky bg-bg/40" />}

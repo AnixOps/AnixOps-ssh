@@ -19,6 +19,7 @@ export type AppShortcut =
   | "new-local"
   | "close-tab"
   | "toggle-files"
+  | "toggle-toolbelt"
   | "find"
   | "copy"
   | "paste"
@@ -55,6 +56,7 @@ const letters: Record<string, AppShortcut> = {
   t: "new-local",
   w: "close-tab",
   e: "toggle-files",
+  j: "toggle-toolbelt",
   f: "find",
   c: "copy",
   v: "paste",
@@ -112,6 +114,8 @@ export function resolveShortcut(input: KeyInput, mac: boolean): AppShortcut | nu
     if (letter === "k" && !shiftKey) return null;
     if (isD) return shiftKey ? "split-down" : "split-right";
     if (letter === "b") return shiftKey ? "toggle-broadcast" : null;
+    // The toolbelt: ⌘⇧J (plain ⌘J is left alone).
+    if (letter === "j") return shiftKey ? "toggle-toolbelt" : null;
     if (input.key === "Enter") return shiftKey ? "toggle-maximise" : null;
     const shortcut = letters[letter] ?? null;
     // The native Cmd+C / Cmd+V already copy and paste in the terminal.
