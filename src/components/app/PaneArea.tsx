@@ -40,6 +40,7 @@ export function PaneArea({
   active,
   broadcast,
   onFocus,
+  onCellWidth,
   onResize,
   onClosePane,
   onToggleMaximise,
@@ -56,6 +57,7 @@ export function PaneArea({
   restored: Record<string, string>;
   active: boolean;
   broadcast: BroadcastState;
+  onCellWidth: (width: number) => void;
   onFocus: (paneId: string) => void;
   onResize: (splitId: string, ratio: number) => void;
   onClosePane: (paneId: string) => void;
@@ -85,6 +87,7 @@ export function PaneArea({
           >
             <TerminalView
               tabKey={id}
+              onCellWidth={onCellWidth}
               hostId={hostId}
               environment={environment}
               hostName={hostName}

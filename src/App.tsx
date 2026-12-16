@@ -266,6 +266,7 @@ export function App() {
   useEffect(() => startHotkeyWindow(() => focusTerminal(activePaneRef.current)), []);
   // Side panes give way before the terminal gets too narrow (workspaceFit.ts).
   const workspaceRef = useRef<HTMLDivElement>(null);
+  const [cellWidth, setCellWidth] = useState(8);
   const workspaceWidth = useElementWidth(workspaceRef);
   const monitorLayout = useMonitorLayout();
 
@@ -285,7 +286,6 @@ export function App() {
     [],
   );
 
-  useEffect(() => void reload(), [reload]);
   // Hosts saved or deleted from another window refresh this list too.
   useEffect(() => onHostsChanged(reload), [reload]);
 
@@ -426,12 +426,12 @@ export function App() {
     if (restored.current) return;
     restored.current = true;
     if (isTauri) setWindowLabel(getCurrentWindow().label);
-    Promise.all([loadHosts(), listSessions()])
+    Promise.all([reload(), listSessions()])
       .then(([hosts, live]) => {
         const saved = loadLayout();
         const plan = planRestore(saved, live);
         if (plan.tabs.length === 0) return;
-        const byId = new Map(hosts.hosts.map((host) => [host.id, host]));
+        const byId = new Map((hosts?.hosts ?? []).map((host) => [host.id, host]));
         const restoredTabs = plan.tabs.map((planned) => {
           const host = planned.hostId ? byId.get(planned.hostId) : undefined;
           const { tree, sessions } = deserialize(planned.tree, newPaneId);
@@ -462,7 +462,7 @@ export function App() {
       })
       .catch((reason) => console.error(reason))
       .finally(() => setReady(true));
-  }, []);
+  }, [reload]);
 
   // The daemon's session behind each pane, kept for the saved layout.
   const sessionIds = useRef(new Map<string, string>());
@@ -726,12 +726,16 @@ export function App() {
   useEffect(() => onQuickConnectRequested(quickConnect), [quickConnect]);
   useEffect(
     () =>
-      onOpenInFilesRequested((hostId) => {
-        // The tab in front if it is that host's, else the first tab of the host.
-        const tab = tabs.find((candidate) => candidate.key === activeKey && candidate.hostId === hostId) ?? tabs.find((candidate) => candidate.hostId === hostId);
-        if (tab) setFilesOpen(tab.key, true);
+      onOpenInFilesRequested((paneId, path) => {
+        setTabs((current) =>
+          current.map((tab) =>
+            tab.hostId && leaves(tab.panes.tree).includes(paneId)
+              ? { ...tab, filesOpen: true, filesMounted: true, toolbeltOpen: false, filesRequest: { path } }
+              : tab,
+          ),
+        );
       }),
-    [tabs, activeKey, setFilesOpen],
+    [],
   );
 
   const setMonitorOpen = useCallback((key: string, monitorOpen: boolean) => {
@@ -1058,6 +1062,7 @@ export function App() {
               const host = monitorHost(tab.hostId);
               const fit = fitWorkspace({
                 width: workspaceWidth,
+                cellWidth,
                 monitor: { open: Boolean(host && tab.monitorOpen), ...monitorLayout },
                 filesOpen: Boolean(tab.hostId && tab.filesMounted && tab.filesOpen),
                 toolbeltOpen: Boolean(tab.toolbeltOpen),
@@ -1076,6 +1081,7 @@ export function App() {
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                 <div className="flex min-h-0 min-w-0 flex-1">
                 <PaneArea
+                  onCellWidth={setCellWidth}
                   tabKey={tab.key}
                   hostId={tab.hostId}
                   environment={tab.hostId ? environments.get(tab.hostId) ?? null : null}
@@ -1129,6 +1135,8 @@ export function App() {
                 )}
                 {tab.hostId && tab.filesMounted && (
                   <FilesPane
+                    paneId={tab.panes.focused}
+                    request={tab.filesRequest}
                     hostId={tab.hostId}
                     visible={tab.filesOpen}
                     overlay={fit.filesOverlay}

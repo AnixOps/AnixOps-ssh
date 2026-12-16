@@ -44,6 +44,8 @@ export interface Tab {
   /** Sessions that outlived a reload, by pane: the view reattaches instead of opening one. */
   restored: Record<string, string>;
   filesOpen: boolean;
+  /** A new object for every explicit request, including the same path twice. */
+  filesRequest?: { path: string };
   /** Set once the pane has been opened; it then stays mounted so transfers survive closing it. */
   filesMounted: boolean;
   /** The server monitor beside the terminal (SSH hosts only). */

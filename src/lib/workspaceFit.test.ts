@@ -5,7 +5,17 @@ const monitor = { open: true, collapsed: false, width: 288 };
 
 describe("fitWorkspace", () => {
   it("keeps the user's layout when the terminal has room", () => {
-    expect(fitWorkspace({ width: 1200, monitor, filesOpen: true })).toEqual({ monitorRail: false, filesOverlay: false, toolbeltOverlay: false });
+    expect(fitWorkspace({ width: 1440, monitor, filesOpen: true })).toEqual({ monitorRail: false, filesOverlay: false, toolbeltOverlay: false });
+  });
+
+  it("reserves 80 measured cells and the scrollbar when both sides are open", () => {
+    for (const cellWidth of [7.5, 8, 10]) {
+      const width = monitor.width + 400 + 80 * cellWidth + 32;
+      expect(fitWorkspace({ width, monitor, filesOpen: true, cellWidth }).monitorRail).toBe(false);
+      expect(fitWorkspace({ width: width - 1, monitor, filesOpen: true, cellWidth })).toEqual({
+        monitorRail: true, filesOverlay: false, toolbeltOverlay: false,
+      });
+    }
   });
 
   it("folds the monitor first", () => {
