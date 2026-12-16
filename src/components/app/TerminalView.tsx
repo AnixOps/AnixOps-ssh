@@ -938,7 +938,7 @@ export function TerminalView({
           link layer covers the whole screen); kept inside their own stacking
           context, every card below (session ended, reconnecting, paste) sits
           above them and gets its clicks. */}
-      <div ref={containerRef} className={`absolute top-2 left-3 isolate ${broadcast ? "bottom-9" : "bottom-2"}`}
+      <div ref={containerRef} className={`absolute top-2 right-0 left-3 isolate ${broadcast ? "bottom-9" : "bottom-2"}`}
       />
       {broadcast && <BroadcastBadge scope={broadcast} />}
       {split === "inactive" && <div aria-hidden data-pane-dim className="pointer-events-none absolute inset-0 z-sticky bg-bg/40" />}
