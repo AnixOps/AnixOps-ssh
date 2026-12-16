@@ -19,7 +19,7 @@ const bridges = new Set([
 const shared = new Set([
   "AskpassDialog", "EnvBadge", "HostKeyDialog", "MonitorPane", "ProxySection", "ShortcutList", "SyncSettings",
 ].map((name) => "src/components/app/" + name + ".tsx"));
-const decisions = /^src\/lib\/(quickConnect|remoteEdit|autoReconnect|terminalCwd|terminalActions|workspaceFit|transferResume)\.ts$/;
+const decisions = /^src\/lib\/(quickConnect|proxyUi|remoteEdit|keepSession|autoReconnect|terminalCwd|terminalActions|workspaceFit|transferResume)\.ts$/;
 const testFile = /\.(?:test|testutil|spec)\.[cm]?[jt]sx?$/;
 const shell = /^(?:src\/(?:App|main)\.tsx|src\/components\/)/;
 
@@ -49,13 +49,17 @@ export function checkSource(from, source) {
   const path = resolve(root, from);
   const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true);
   const errors = [];
+  const reject = (node, message) => {
+    const { line } = file.getLineAndCharacterOfPosition(node.getStart());
+    errors.push(from + ":" + (line + 1) + " -> " + message);
+  };
   function edge(spec, typeOnly = false) {
     if (!spec || !ts.isStringLiteralLike(spec)) return;
     const name = spec.text.split(/[?#]/, 1)[0];
     const result = ts.resolveModuleName(name, path, options, ts.sys, cache).resolvedModule;
     const to = result && !result.isExternalLibraryImport ? local(result.resolvedFileName) : name;
     const why = violation(from, to, typeOnly);
-    if (why) errors.push(from + ":" + (file.getLineAndCharacterOfPosition(spec.getStart()).line + 1) + " -> " + to + ": " + why);
+    if (why) reject(spec, to + ": " + why);
   }
   function visit(node) {
     if (ts.isImportDeclaration(node)) {
@@ -67,7 +71,18 @@ export function checkSource(from, source) {
     else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) edge(node.argument.literal, true);
     else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) edge(node.moduleReference.expression, node.isTypeOnly);
     else if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-      (ts.isIdentifier(node.expression) && node.expression.text === "require"))) edge(node.arguments[0]);
+      (ts.isIdentifier(node.expression) && node.expression.text === "require"))) {
+      const spec = node.arguments[0];
+      if (spec && ts.isStringLiteralLike(spec)) edge(spec);
+      else reject(node, "use a literal module name so the dependency can be checked");
+    } else if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.name.text === "glob" && ts.isMetaProperty(node.expression.expression)) {
+      // Vite expands globs before TypeScript can resolve individual modules.
+      const spec = node.arguments[0];
+      if (!spec || !ts.isStringLiteralLike(spec) || !spec.text.endsWith(".json")) {
+        reject(node, "only static JSON data globs are allowed");
+      }
+    }
     ts.forEachChild(node, visit);
   }
   visit(file);

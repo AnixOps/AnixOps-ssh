@@ -25,7 +25,8 @@ failure fails **CI summary**. `npm test` includes negative policy fixtures.
 small shared-view and native API exceptions. All declared targets, optional
 dependencies and build dependencies count. Dev dependencies are excluded.
 The check examines direct static imports, exports, type references, literal
-dynamic imports and require calls in production TS/TSX. It does not infer
+dynamic imports and require calls in production TS/TSX. Computed module
+names are rejected. Vite globs are limited to static JSON data. It does not infer
 runtime message flows. Keep command routing and ownership covered by tests.
 A new crate or cross-layer edge should include a reason, a rule update here
 and a failing fixture for the reverse dependency in the same review.

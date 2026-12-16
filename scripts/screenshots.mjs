@@ -613,6 +613,16 @@ for (const colorScheme of ["light", "dark"]) {
     if (scene.wait) await page.waitForTimeout(scene.wait);
     if (scene.pressCtrl) await page.getByRole("button", { name: /^Ctrl/ }).click();
     for (const name of scene.taps ?? []) await page.getByRole("button", { name: new RegExp(name) }).first().click();
+    // Wait for the modal to reach its final scale. networkidle does not wait
+    // for the change-key prompt or its opening animation.
+    if (scene.name === "mobile-hostkey") {
+      await page.waitForFunction(() => {
+        const panel = document.querySelector('[aria-labelledby="hostkey-title"]');
+        if (!panel || !panel.getClientRects().length) return false;
+        const transform = getComputedStyle(panel).transform;
+        return transform === "none" || new DOMMatrixReadOnly(transform).isIdentity;
+      }, null, { timeout: 10000 });
+    }
     // Every touch control is at least 44 x 44 px (layout.md); report any that is not.
     const small = await page.evaluate(() =>
       [...document.querySelectorAll("button, input")]

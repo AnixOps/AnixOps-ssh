@@ -64,7 +64,7 @@ export function HostKeyDialog() {
           onDismiss={() => answer(current, "reject")}
           // Enter never accepts a key.
           onSubmit={() => answer(current, "reject")}
-          className="max-h-full max-w-lg overflow-y-auto p-6"
+          className="max-h-full max-w-lg overflow-y-auto p-4 sm:p-6"
         >
           <div className="flex items-start gap-3">
             {changed ? (
@@ -73,7 +73,7 @@ export function HostKeyDialog() {
               <ShieldQuestion className="mt-0.5 size-6 shrink-0 text-(--accent)" strokeWidth={1.5} />
             )}
             <div className="min-w-0 flex-1">
-              <h2 id="hostkey-title" className="text-title-3">
+              <h2 id="hostkey-title" className="text-title-3 wrap-anywhere">
                 {changed ? t.hostKeyChangedTitle : t.hostKeyNewTitle}: {where}
               </h2>
               <p
@@ -106,11 +106,11 @@ export function HostKeyDialog() {
                   ))}
               </dl>
               <details className="group mt-4 text-callout">
-                <summary className="flex cursor-pointer list-none items-center gap-1 text-label-2 hover:text-label-1">
+                <summary className="flex cursor-pointer list-none items-center gap-1 text-label-2 hover:text-label-1 pointer-coarse:min-h-11">
                   <ChevronRight className="size-4 transition-transform group-open:rotate-90" strokeWidth={1.5} />
                   {t.hostKeyHowTo}
                 </summary>
-                <div className="mt-2 space-y-2 text-label-2">
+                <div className="mt-2 hidden space-y-2 text-label-2 group-open:block">
                   <p>{t.hostKeyHowToIntro}</p>
                   <ul className="list-disc space-y-1 pl-5">
                     <li>{t.hostKeyHowToAdmin}</li>
@@ -125,6 +125,7 @@ export function HostKeyDialog() {
                       type="button"
                       variant="quiet"
                       size="icon"
+                      className="pointer-coarse:size-11"
                       aria-label={t.hostKeyCopyCommand}
                       title={t.hostKeyCopyCommand}
                       onClick={() => void copyText(keygenCommand(current.algorithm))}
@@ -169,14 +170,20 @@ export function HostKeyDialog() {
                 </span>
               </p>
               {changed && (
-                <label className="mt-3 flex items-start gap-2 text-callout text-label-2">
-                  <input
-                    type="checkbox"
-                    checked={confirmed}
-                    disabled={match === "match" || match === "mismatch"}
-                    onChange={(event) => setVerified(event.target.checked)}
-                    className="mt-1 accent-(--accent)"
-                  />
+                <label className="mt-3 flex items-start gap-2 text-callout text-label-2 pointer-coarse:items-center pointer-coarse:gap-0">
+                  <span className="relative grid shrink-0 place-items-center pointer-coarse:-ml-3 pointer-coarse:size-11">
+                    <input
+                      type="checkbox"
+                      checked={confirmed}
+                      disabled={match === "match" || match === "mismatch"}
+                      onChange={(event) => setVerified(event.target.checked)}
+                      className="peer mt-1 accent-(--accent) pointer-coarse:absolute pointer-coarse:inset-0 pointer-coarse:mt-0 pointer-coarse:size-full pointer-coarse:opacity-0"
+                    />
+                    <Check
+                      aria-hidden="true"
+                      className="pointer-events-none hidden size-5 rounded-xs border border-label-3 text-transparent peer-checked:border-accent-fill peer-checked:bg-accent-fill peer-checked:text-on-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-(--accent) peer-disabled:opacity-50 pointer-coarse:block"
+                    />
+                  </span>
                   <span>{t.hostKeyConfirmedChannel}</span>
                 </label>
               )}
@@ -184,13 +191,14 @@ export function HostKeyDialog() {
           </div>
           {/* Cancel first and focused; the strongest action is last (O1, D6). Enter never accepts a key. */}
           <div className="mt-6 flex flex-wrap justify-end gap-2">
-            <Button ref={cancelRef} type="submit" variant="secondary">
+            <Button ref={cancelRef} type="submit" variant="secondary" className="max-sm:w-full">
               {t.cancel}
             </Button>
             {changed ? (
               <Button
                 type="button"
                 variant="confirm"
+                className="max-sm:h-auto max-sm:w-full max-sm:px-3 max-sm:py-2 max-sm:text-balance max-sm:whitespace-normal"
                 disabled={!confirmed}
                 onClick={() => answer(current, "replace_and_save")}
               >

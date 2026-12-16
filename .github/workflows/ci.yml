@@ -104,8 +104,9 @@ jobs:
           sudo apt-get install -y zsh fish
           CHECK_SHELLS_REQUIRED=1 scripts/check-shell-integration.sh 2>&1 | tee logs/check-shell-integration.log
         shell: bash -o pipefail {0}
+      # A later successful mobile test must not mask a failed browser check.
       - name: Screenshots
-        shell: bash -o pipefail {0}
+        shell: bash -eo pipefail {0}
         run: |
           npx playwright install --with-deps chromium > logs/playwright-install.log 2>&1
           npm run preview > logs/preview.log 2>&1 &

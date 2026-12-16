@@ -10,6 +10,11 @@ describe("module boundaries", () => {
     ["src/components/app/HostList.tsx", 'require("../mobile/MobileApp");'],
     ["src/components/ui/button.tsx", 'import type { Tab } from "../app/TabBar";'],
     ["src/components/mobile/MobileApp.tsx", 'export * from "@/components/app/HostEditor";'],
+    ["src/lib/proxyUi.ts", 'import { loadHosts } from "./backend";'],
+    ["src/lib/keepSession.ts", 'import { settings } from "./settings";'],
+    ["src/lib/runtime.ts", 'void import(name);'],
+    ["src/lib/runtime.ts", 'require("./" + name);'],
+    ["src/lib/runtime.ts", 'import.meta.glob("../components/**/*.tsx");'],
     ["src/lib/terminalCwd.ts", 'import "./previewSession";'],
     ["src/lib/a.ts", 'import { engineDecode } from "./engineDecode.testutil";'],
   ])("reports disallowed imports in %s", (from, source) => {
@@ -19,6 +24,7 @@ describe("module boundaries", () => {
   it("permits types, shared controls, approved bridges and comments", () => {
     expect(checkSource("src/lib/quickConnect.ts", 'import { type Host } from "./backend"; // import "@/App"')).toEqual([]);
     expect(checkSource("src/components/mobile/MobileApp.tsx", 'import "@/components/app/AskpassDialog"')).toEqual([]);
+    expect(checkSource("src/lib/completion/specs.ts", 'import.meta.glob("../../../completion/specs/*.json");')).toEqual([]);
     expect(checkSource("src/lib/backend.ts", 'import "@tauri-apps/api/core"')).toEqual([]);
   });
 
