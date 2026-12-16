@@ -35,10 +35,15 @@ jobs:
             [ "$actual" = "$version" ] || { echo "::error file=$file::version $actual does not match tag $TAG"; exit 1; }
           done
           grep -q "^version = \"$version\"" Cargo.toml || { echo "::error file=Cargo.toml::workspace version does not match tag $TAG"; exit 1; }
-      - name: Lockfiles match the manifests
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - name: Check lockfiles and reproduce third-party notices
         run: |
           cargo metadata --locked --format-version 1 > /dev/null
-          npm ci --ignore-scripts --dry-run > /dev/null
+          npm ci --ignore-scripts > /dev/null
+          bash scripts/notices/check.sh --release
       - name: Create draft release
         env:
           MAC_SIGNED: ${{ secrets.APPLE_CERTIFICATE != '' }}
@@ -56,6 +61,8 @@ jobs:
             notes="$(cat "docs/releases/$TAG.md")"$'\n\n'"$notes"
           fi
           gh release create "$TAG" --draft --verify-tag --title "AnixOps SSH ${TAG#v}" --generate-notes --notes "$notes"
+
+          gh release upload "$TAG" notices/Cargo.txt notices/npm.txt MPL-sources.tar.gz
 
   build:
     name: Build (${{ matrix.os }})
@@ -157,6 +164,8 @@ jobs:
           fi
           unset APPLE_API_KEY_P8
           npx tauri build "${sign_config[@]}"
+      - name: Verify bundled licenses
+        run: bash scripts/notices/check-bundle.sh "$RUNNER_OS"
       - name: Check the Windows signatures
         if: steps.winsign.outputs.signed == 'true'
         shell: pwsh
@@ -252,6 +261,7 @@ jobs:
           apk=$(find src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' | head -1)
           aab=$(find src-tauri/gen/android/app/build/outputs/bundle -name '*.aab' | head -1)
           [ -n "$apk" ] || { echo "::error::no release APK was built"; exit 1; }
+          bash scripts/notices/check-bundle.sh mobile "$apk"
           # Tauri derives versionCode from the app version: major*1000000 + minor*1000 + patch.
           IFS=. read -r major minor patch <<< "$version"
           want=$(( major * 1000000 + minor * 1000 + patch ))
@@ -260,6 +270,7 @@ jobs:
           [ "$got" = "$want" ] || { echo "::error::Android versionCode ${got:-unset} does not follow the app version (expected $want)"; exit 1; }
           if [ "$SIGNED" = "true" ]; then
             [ -n "$aab" ] || { echo "::error::no AAB was built"; exit 1; }
+            bash scripts/notices/check-bundle.sh mobile "$aab"
             cp "$apk" "upload/AnixOps-SSH-$version-android-arm64.apk"
             cp "$aab" "upload/AnixOps-SSH-$version-android.aab"
             "$ANDROID_HOME"/build-tools/*/apksigner verify --verbose "upload/AnixOps-SSH-$version-android-arm64.apk" | head -5
@@ -379,6 +390,7 @@ jobs:
         run: |
           ipa=$(find src-tauri/gen/apple/build -name '*.ipa' | head -1)
           [ -n "$ipa" ] || { echo "::error::no IPA was built"; exit 1; }
+          bash scripts/notices/check-bundle.sh mobile "$ipa"
           xcrun altool --upload-app --type ios --file "$ipa" --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID"
           {
             echo "### iOS: uploaded to TestFlight"

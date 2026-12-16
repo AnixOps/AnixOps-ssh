@@ -229,3 +229,40 @@ Before the first store submission, on one real phone: first run and vault
 passphrase, biometric unlock, a host opens a terminal and the soft keyboard
 and key bar work, the file browser lists and transfers a file, a local
 forward answers, and the vault locks after the app goes to the background.
+
+## Third-party notices
+
+After changing dependencies, review the new upstream terms, copyright and
+NOTICE files, including any bundled code. From the repository root, with
+Python 3.11+, Node 22 and stable Cargo, run
+
+```sh
+npm ci
+cargo fetch --locked
+bash scripts/notices/check.sh --write
+git diff -- notices
+bash scripts/notices/check.sh
+```
+
+Generation is offline after the first two commands. Commit the regenerated
+texts and any new evidence with the lockfile change. The Cargo generator
+checks the archived crates against Cargo.lock, across all targets. When an
+archive omits a document, record its source for the exact version in
+`scripts/notices/cargo-supplements.toml`. Review the embedded dependencies in
+`scripts/notices/npm-embedded.json` when the frontend bundle changes. A new
+license, target-specific SDK, native library or vendored asset needs a review
+even if the generators find no difference.
+
+CI rebuilds both indexes, exercises the offline reader and compares the
+installed texts to the repository copies in NSIS, the macOS app, the Debian
+package, the AppImage and the debug APK. For the release smoke test, disconnect
+from the network, open the license reader and check one multi-license component
+and one frontend component. Release jobs repeat the file checks before upload,
+including signed mobile packages when built. The standalone server image
+carries its own license and the Rust notices in `/usr/share/doc/easyssh-server`.
+
+Each new GitHub release also includes `Cargo.txt`, `npm.txt` and
+`MPL-sources.tar.gz`. The latter contains Cargo.lock and the original .crate
+source archives for MPL-2.0 packages. Extract a .crate with `tar xzf` after
+checking its SHA-256 against Cargo.lock. If any of those dependencies are
+patched, provide their corresponding modified source before shipping.

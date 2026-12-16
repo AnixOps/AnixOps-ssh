@@ -319,3 +319,19 @@ own, and `easysshd` uses it only as a test dependency. Anyone who runs a
 modified sync server as a network service must offer its source to that
 service's users. The AnixOps mark, wordmark and icons are covered by the AnixOps brand
 license in the design repository.
+
+### Third-party software
+
+Open **Settings → About → Third-party licenses** on desktop or **Settings →
+Third-party licenses** on mobile. Search by component, version or license.
+Both indexes and all referenced texts work offline.
+
+- [Rust packages and bundled code](notices/Cargo.txt) covers external entries
+  in Cargo.lock, including platform, build, test and server dependencies.
+- [Frontend packages and assets](notices/npm.txt) covers the npm production
+  graph and additional components distributed with the frontend.
+
+These inventories cover multiple products and platforms. Individual builds
+use a subset. The installer also carries the texts in its `licenses` resource
+directory. See [release checks and source archives](RELEASING.md#third-party-notices)
+for how to reproduce them.

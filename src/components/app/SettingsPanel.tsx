@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTerminalScheme } from "@/lib/terminalTheme";
+import { ThirdPartyNoticesRow } from "@/components/ThirdPartyNotices";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -283,6 +284,7 @@ export function SettingsPage({
                   {t.version} {version}
                 </span>
               </SettingsRow>
+              <ThirdPartyNoticesRow />
             </SettingsGroup>
           </>
         );

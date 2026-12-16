@@ -93,6 +93,11 @@ jobs:
       - name: Unit tests
         run: npm test 2>&1 | tee logs/frontend-test.log
         shell: bash -o pipefail {0}
+      - name: Reproduce third-party notices
+        shell: bash
+        run: |
+          cargo fetch --locked
+          bash scripts/notices/check.sh
       - name: Completion specs
         run: npm run check:specs 2>&1 | tee logs/check-specs.log
         shell: bash -o pipefail {0}
@@ -235,6 +240,9 @@ jobs:
           # Public keys only (RELEASING.md, "Update feed"); empty means no update check.
           EASYSSH_UPDATE_PUBLIC_KEYS: ${{ vars.EASYSSH_UPDATE_PUBLIC_KEYS }}
         run: npx tauri build ${TAURI_SIGN_CONFIG:+--config "$TAURI_SIGN_CONFIG"} 2>&1 | tee logs/bundle.log
+      - name: Verify bundled licenses
+        if: ${{ success() && env.INSTALLERS == 'true' }}
+        run: bash scripts/notices/check-bundle.sh "$RUNNER_OS"
       - name: Check the test signatures (Windows)
         if: ${{ !cancelled() && runner.os == 'Windows' && steps.frontend.outcome == 'success' && env.INSTALLERS == 'true' }}
         shell: pwsh
@@ -439,6 +447,8 @@ jobs:
             echo "- Native library inside:"
             unzip -l "$apk" | grep -E '\.so$' | sed 's/^/    /'
           } | tee logs/android-metrics.md
+      - name: Verify APK licenses
+        run: bash scripts/notices/check-bundle.sh mobile apk/AnixOps-SSH-debug-aarch64.apk
       # The debug APK carries debug symbols; the release build is what a user
       # would download. Unsigned, informational: it must not fail the job.
       - name: Build release APK (size only)
