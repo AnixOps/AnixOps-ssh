@@ -73,6 +73,20 @@ describe("parseLayout", () => {
     expect(parseLayout(JSON.stringify(saved))).toEqual(saved);
   });
 
+  it("keeps tab groups with the tabs, and drops what is not a group", () => {
+    const saved: SavedLayout = {
+      version: 1,
+      active: 0,
+      groups: [{ id: "g1", name: "Prod", color: "chart-3", collapsed: true }],
+      tabs: [{ hostId: "h", filesOpen: false, tree: leaf("s"), focused: 0, maximised: null, group: "g1" }],
+    };
+    expect(parseLayout(JSON.stringify(saved))).toEqual(saved);
+    const odd = { ...saved, groups: [{ id: "g2", name: "x", color: "not-a-token" }, 7] };
+    expect(parseLayout(JSON.stringify(odd))?.groups).toBeUndefined();
+    const plan = planRestore(saved, [{ id: "s", hostId: "h" }]);
+    expect(plan.tabs[0].group).toBe("g1");
+  });
+
   it("rejects garbage and drops bad tabs", () => {
     expect(parseLayout(null)).toBeNull();
     expect(parseLayout("{")).toBeNull();

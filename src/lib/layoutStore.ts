@@ -2,6 +2,7 @@
    daemon's sessions come back in the arrangement they had. Only shapes and
    session ids are saved; the sessions themselves live in the daemon. */
 
+import { parseGroups, type SavedGroup } from "./tabGroups";
 import {
   isSavedNode,
   pruneSaved,
@@ -16,10 +17,14 @@ export interface SavedTab {
   /** Position of the focused / maximised pane among the leaves, left to right. */
   focused: number;
   maximised: number | null;
+  /** The id of the tab group the tab was in. */
+  group?: string;
 }
 
 export interface SavedLayout {
   version: 1;
+  /** Tab groups (name, colour, folded); a tab names its group. */
+  groups?: SavedGroup[];
   /** Index of the active tab. */
   active: number | null;
   tabs: SavedTab[];
@@ -50,7 +55,13 @@ export function parseLayout(raw: string | null): SavedLayout | null {
     const value = JSON.parse(raw) as Partial<SavedLayout>;
     if (value.version !== 1 || !Array.isArray(value.tabs)) return null;
     const tabs = value.tabs.filter(isSavedTab).map((tab) => ({ ...tab, filesOpen: tab.filesOpen === true }));
-    return { version: 1, active: typeof value.active === "number" ? value.active : null, tabs };
+    const groups = parseGroups(value.groups);
+    return {
+      version: 1,
+      active: typeof value.active === "number" ? value.active : null,
+      tabs: tabs.map((tab) => (typeof tab.group === "string" ? tab : { ...tab, group: undefined })),
+      ...(groups.length > 0 ? { groups } : {}),
+    };
   } catch {
     return null;
   }
@@ -87,6 +98,7 @@ export function planRestore(
       tree,
       focused: keep(tab.focused) ?? 0,
       maximised: keep(tab.maximised),
+      group: tab.group,
     });
     if (saved?.active === index) active = tabs.length - 1;
   });

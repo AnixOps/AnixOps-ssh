@@ -8,6 +8,10 @@ export interface TerminalTarget {
   readText(maxLines: number): string;
   /** Pastes text without running it or taking focus. */
   paste(text: string): void;
+  /** Pastes as a person would (Ctrl+Shift+V): the multi-line confirmation applies, and it is recorded in the paste history. */
+  pasteChecked?(text: string): void;
+  /** The program in the pane turned on bracketed paste: a pasted newline does not run anything. */
+  bracketedPaste?(): boolean;
   connected(): boolean;
   /** Gives the terminal the keyboard focus. */
   focus(): void;

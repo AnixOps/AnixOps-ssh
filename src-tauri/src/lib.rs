@@ -16,6 +16,8 @@ mod files;
 #[cfg(desktop)]
 mod hosts;
 #[cfg(desktop)]
+mod hotkey;
+#[cfg(desktop)]
 mod import;
 #[cfg(desktop)]
 mod known_hosts;
@@ -99,6 +101,7 @@ fn desktop_run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .manage(daemon::DaemonState::default())
@@ -134,6 +137,7 @@ fn desktop_run() {
             tunnels::tunnel_delete,
             tunnels::tunnel_start,
             tunnels::tunnel_stop,
+            hotkey::hotkey_window_apply,
             settings::settings_get,
             settings::settings_save,
             settings::ssh_status,

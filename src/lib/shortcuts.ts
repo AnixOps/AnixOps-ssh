@@ -34,6 +34,9 @@ export type AppShortcut =
   | "next-prompt"
   | "clear-terminal"
   | "copy-mode"
+  | "paste-history"
+  | "composer"
+  | "session-notes"
   | "shortcut-list"
   | "settings"
   | "go-hosts"
@@ -83,6 +86,16 @@ export interface KeyInput {
   metaKey: boolean;
 }
 
+/** Paste history, the composer and session notes: Ctrl+Shift+Y / M / J, ⌘⇧Y / M / J on macOS. */
+function productivityShortcut(input: KeyInput): AppShortcut | null {
+  if (!input.shiftKey) return null;
+  const letter = input.key.toLowerCase();
+  if (letter === "y" || input.code === "KeyY") return "paste-history";
+  if (letter === "m" || input.code === "KeyM") return "composer";
+  if (letter === "j" || input.code === "KeyJ") return "session-notes";
+  return null;
+}
+
 /** The terminal commands: Ctrl+Shift+key on Windows and Linux, Cmd+key on macOS.
  *
  *  Windows and Linux: Ctrl+Shift+key; "split down" is Ctrl+Shift+O (K22 rules out Ctrl+Alt).
@@ -106,6 +119,8 @@ export function resolveShortcut(input: KeyInput, mac: boolean): AppShortcut | nu
       return null;
     }
     if (altKey) return null;
+    const tools = productivityShortcut(input);
+    if (tools) return tools;
     // iTerm2's Copy Mode key: ⌘⇧C (plain ⌘C stays the native copy).
     if (letter === "c") return shiftKey ? "copy-mode" : null;
     // Plain ⌘K is the terminal's (clear) or the palette's; resolveGlobalShortcut decides.
@@ -119,6 +134,8 @@ export function resolveShortcut(input: KeyInput, mac: boolean): AppShortcut | nu
   }
   if (!input.ctrlKey || !shiftKey || input.metaKey) return null;
   if (altKey) return null; // K22: Ctrl+Alt is AltGr on many layouts
+  const tools = productivityShortcut(input);
+  if (tools) return tools;
   if (isD) return "split-right";
   if (letter === "o" || input.code === "KeyO") return "split-down";
   if (arrows[input.key]) return arrows[input.key];
