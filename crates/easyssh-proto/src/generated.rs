@@ -2595,6 +2595,9 @@ impl ::std::convert::TryFrom<::std::string::String> for TransferDoneEventStatus 
 #[serde(deny_unknown_fields)]
 pub struct TransferEnqueueParams {
     pub direction: TransferDirection,
+    ///Guard a single editor upload with the approved remote SHA-256 or missing.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub expected_remote: ::std::option::Option<::std::string::String>,
     pub host_id: ::std::string::String,
     pub local_path: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]

@@ -604,7 +604,13 @@ impl Files {
                 session: task_entry.transport.as_ref(),
                 progress: Progress::new(task_id.clone(), broadcast.clone()).every(every),
                 current: task_current.clone(),
-                journal,
+                // An editor upload is an immutable snapshot of one save. A
+                // retry starts from a fresh snapshot, never an old partial.
+                journal: if work.options.expected.is_some() {
+                    None
+                } else {
+                    journal
+                },
                 host: work.host.clone(),
                 top_local: work.local.to_string_lossy().into_owned(),
                 top_remote: work.remote.clone(),
@@ -619,7 +625,13 @@ impl Files {
                 remote_total(&task_entry.sftp, &work.remote).await
             };
             job.progress.announce(total);
-            let result = if work.upload {
+            let result = if work.options.expected.is_some()
+                && (!work.upload || work.recursive || work.options.resume)
+            {
+                Err(SshError::Sftp(
+                    "a guarded save requires a single, non-resumed upload".into(),
+                ))
+            } else if work.upload {
                 upload_path(&mut job, &work.local, &work.remote, work.recursive).await
             } else {
                 download_path(&mut job, &work.remote, &work.local, work.recursive).await
@@ -740,6 +752,29 @@ pub struct Options {
     pub resume: bool,
     /// Compare SHA-256 of each file here and on the server once it is there.
     pub verify: bool,
+    /// Revision the user approved before joining the transfer queue.
+    pub expected: Option<ExpectedRemote>,
+}
+
+/// Preconditions for a single-file editor save, checked just before rename.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExpectedRemote {
+    Missing,
+    Sha256([u8; 64]),
+}
+
+impl ExpectedRemote {
+    pub fn parse(value: &str) -> Option<Self> {
+        if value == "missing" {
+            return Some(Self::Missing);
+        }
+        let mut digest: [u8; 64] = value.as_bytes().try_into().ok()?;
+        if !digest.iter().all(u8::is_ascii_hexdigit) {
+            return None;
+        }
+        digest.make_ascii_lowercase();
+        Some(Self::Sha256(digest))
+    }
 }
 
 async fn remove_partial(sftp: &Sftp, current: &Current) {
@@ -1141,6 +1176,48 @@ fn local(error: std::io::Error, path: &Path) -> SshError {
     SshError::Sftp(format!("{}: {error}", path.display()))
 }
 
+/// An optional post-transfer check can report an unavailable digest as a
+/// warning. A precondition for replacing the original must fail in that case.
+async fn matches_expected_hash(
+    transport: &dyn FileTransport,
+    target: &str,
+    expected: &[u8; 64],
+) -> Result<bool, SshError> {
+    let digest = at(transport.remote_sha256(target).await, "checking", target)?
+        .ok_or_else(|| SshError::Sftp(format!("cannot verify the current contents of {target}")))?;
+    Ok(digest.as_bytes().eq_ignore_ascii_case(expected))
+}
+
+/// These checks reduce the interval between observing and replacing a file.
+/// SFTP does not provide a compare-and-swap operation for file contents.
+async fn check_expected_remote(
+    sftp: &Sftp,
+    transport: &dyn FileTransport,
+    target: &str,
+    expected: ExpectedRemote,
+) -> Result<(), SshError> {
+    let changed = || {
+        SshError::Sftp(format!(
+            "the remote version of {target} changed before the save"
+        ))
+    };
+    match (expected, sftp.lstat(target).await) {
+        (ExpectedRemote::Missing, Err(SshError::NotFound(_))) => Ok(()),
+        (ExpectedRemote::Sha256(expected), Ok(stat)) if stat.kind == EntryKind::File => {
+            // Discover any auxiliary rename channel before the hash check.
+            let _ = sftp.supports_posix_rename().await;
+            if !matches_expected_hash(transport, target, &expected).await?
+                || at(sftp.lstat(target).await, "checking", target)?.kind != EntryKind::File
+            {
+                return Err(changed());
+            }
+            Ok(())
+        }
+        (_, Ok(_) | Err(SshError::NotFound(_))) => Err(changed()),
+        (_, Err(error)) => at(Err(error), "checking", target),
+    }
+}
+
 async fn upload_file(job: &mut Job<'_>, local_path: &Path, remote: &str) -> Result<(), SshError> {
     let sftp = job.sftp;
     let mut source = tokio::fs::File::open(local_path)
@@ -1149,9 +1226,20 @@ async fn upload_file(job: &mut Job<'_>, local_path: &Path, remote: &str) -> Resu
     let metadata = source.metadata().await.ok();
     let size = metadata.as_ref().map_or(0, |m| m.len());
     let mtime = resume::secs(metadata.as_ref().and_then(|m| m.modified().ok()));
-    // Uploading onto a link replaces the file it points to, as writing
-    // through it did. A broken link is replaced itself.
-    let mut existing = sftp.lstat(remote).await.ok();
+    let expected = job.options.expected;
+    let mut existing = match sftp.lstat(remote).await {
+        Ok(stat) => Some(stat),
+        Err(SshError::NotFound(_)) => None,
+        Err(error) if expected.is_some() => return at(Err(error), "checking", remote),
+        Err(_) => None,
+    };
+    // Ordinary uploads follow a link. A guarded edit must never redirect a
+    // save to another path, even when the two files have identical bytes.
+    if expected.is_some() && existing.as_ref().is_some_and(|s| s.kind != EntryKind::File) {
+        return Err(SshError::Sftp(format!(
+            "cannot save {remote}: expected a regular file"
+        )));
+    }
     let mut target = remote.to_owned();
     if existing
         .as_ref()
@@ -1181,7 +1269,14 @@ async fn upload_file(job: &mut Job<'_>, local_path: &Path, remote: &str) -> Resu
             }
         }
     }
-    let part = remote_part(&target);
+    let token = uuid::Uuid::new_v4().simple().to_string();
+    let part = if expected.is_some() {
+        // A save must not overwrite a partial from another queued transfer.
+        let cut = target.rfind('/').map_or(0, |i| i + 1);
+        format!("{}.easyssh-edit-{token}", &target[..cut])
+    } else {
+        remote_part(&target)
+    };
     // Where to continue: only when the same source made the partial file.
     let mut offset = 0;
     if let Some(earlier) = job.earlier(true, &local_key, &target) {
@@ -1271,8 +1366,16 @@ async fn upload_file(job: &mut Job<'_>, local_path: &Path, remote: &str) -> Resu
     }
     // The original is never deleted before the new file is in place (see
     // `commit`); a plain SFTP rename does not replace a file on OpenSSH.
-    let token = uuid::Uuid::new_v4().simple().to_string();
-    crate::commit::commit(sftp, &part, &target, &token[..12]).await?;
+    if let Some(expected) = expected {
+        check_expected_remote(sftp, job.session, &target, expected).await?;
+    }
+    if expected == Some(ExpectedRemote::Missing) {
+        // SFTP v3 rename refuses an existing destination. Never upgrade this
+        // request to a replacing rename if the name appeared after lstat.
+        at(sftp.rename(&part, &target).await, "creating", &target)?;
+    } else {
+        crate::commit::commit(sftp, &part, &target, &token[..12]).await?;
+    }
     job.writing(None);
     verify_file(job, local_path, &target).await
 }
@@ -1311,9 +1414,21 @@ async fn upload_path(
     recursive: bool,
 ) -> Result<(), SshError> {
     let sftp = job.sftp;
-    let metadata = tokio::fs::metadata(local_path)
-        .await
-        .map_err(|e| local(e, local_path))?;
+    let metadata = if job.options.expected.is_some() {
+        let metadata = tokio::fs::symlink_metadata(local_path)
+            .await
+            .map_err(|e| local(e, local_path))?;
+        if !metadata.is_file() {
+            return Err(SshError::Sftp(
+                "a guarded save requires a regular file".into(),
+            ));
+        }
+        metadata
+    } else {
+        tokio::fs::metadata(local_path)
+            .await
+            .map_err(|e| local(e, local_path))?
+    };
     if !metadata.is_dir() {
         return upload_file(job, local_path, remote).await;
     }
@@ -1625,6 +1740,34 @@ mod tests {
     use std::time::SystemTime;
 
     #[test]
+    fn remote_revisions_are_explicit_and_strictly_parsed() {
+        assert_eq!(
+            ExpectedRemote::parse("missing"),
+            Some(ExpectedRemote::Missing)
+        );
+        assert_eq!(
+            ExpectedRemote::parse(&"Ab".repeat(32)),
+            ExpectedRemote::parse(&"ab".repeat(32))
+        );
+        assert_eq!(
+            ExpectedRemote::parse(&"F".repeat(64)),
+            Some(ExpectedRemote::Sha256([b'f'; 64]))
+        );
+        for value in [
+            "",
+            "missing ",
+            "none",
+            &"a".repeat(63),
+            &"a".repeat(65),
+            &"x".repeat(64),
+            &"é".repeat(32),
+        ] {
+            assert_eq!(ExpectedRemote::parse(value), None);
+        }
+        assert_eq!(Options::default().expected, None);
+    }
+
+    #[test]
     fn retired_control_pools_are_reclaimed_without_disturbing_active_ones() {
         let files = Files::default();
         let live = files.pool("active");
@@ -1694,6 +1837,28 @@ mod tests {
                 Ok(self.digest.clone())
             })
         }
+    }
+
+    #[tokio::test]
+    async fn a_save_requires_an_available_matching_digest() {
+        let mut transport = OtherTransport {
+            digest: None,
+            _owner: Arc::new(()),
+        };
+        let expected = [b'a'; 64];
+        assert!(matches_expected_hash(&transport, "/test", &expected)
+            .await
+            .is_err());
+        transport.digest = Some("A".repeat(64));
+        assert!(matches_expected_hash(&transport, "/failed", &expected)
+            .await
+            .is_err());
+        assert!(matches_expected_hash(&transport, "/test", &expected)
+            .await
+            .unwrap());
+        assert!(!matches_expected_hash(&transport, "/test", &[b'b'; 64])
+            .await
+            .unwrap());
     }
 
     #[tokio::test]

@@ -3739,6 +3739,10 @@
         "direction": {
           "$ref": "#/$defs/TransferDirection"
         },
+        "expected_remote": {
+          "type": "string",
+          "description": "Guard a single editor upload with the approved remote SHA-256 or missing."
+        },
         "local_path": {
           "type": "string"
         },

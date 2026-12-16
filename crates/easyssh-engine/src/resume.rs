@@ -270,7 +270,7 @@ mod tests {
         std::fs::create_dir(&part).unwrap();
         assert!(journal.try_discard_local(&e).is_err());
         assert_eq!(journal.sweep(STALE_AFTER.as_secs()), 0);
-        assert_eq!(journal.all(), [e.clone()]);
+        assert_eq!(journal.all().as_slice(), std::slice::from_ref(&e));
         std::fs::remove_dir(&part).unwrap();
         journal.try_discard_local(&e).unwrap();
         assert!(journal.all().is_empty());

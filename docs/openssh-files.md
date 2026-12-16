@@ -35,6 +35,15 @@ The shared engine owns the queue, progress, cleanup and verification. Only
 idle channels for the same route may be reused. A discard that fails keeps
 the remaining journal records so the operation can be tried again.
 
+## Guarded editor saves
+
+A single-file editor upload can include the digest approved in the UI or a
+requirement that the file be absent. The transfer owns a unique temporary
+path. It checks the destination again after uploading and before renaming.
+A changed revision, a symbolic link, an unavailable digest or a newly created
+destination stops the guarded save. The final check and rename are separate
+SFTP requests. External writers should still coordinate concurrent edits.
+
 ## Regression checks
 
 The Linux end-to-end suite uses an isolated OpenSSH fixture. After login it

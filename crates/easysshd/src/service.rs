@@ -1346,6 +1346,7 @@ impl Daemon {
                     p.remote_path.clone(),
                     p.recursive.unwrap_or(false),
                     engine::files::Options {
+                        expected: None,
                         resume: p.resume.unwrap_or(false),
                         verify: p.verify.unwrap_or(false),
                     },
@@ -1361,6 +1362,24 @@ impl Daemon {
                     let route = me.file_route(&p.host_id).await?;
                     let pool_key = route.pool_key();
                     let upload = serde_json::to_value(p.direction).ok() == Some(json!("upload"));
+                    let expected = match p.expected_remote.as_deref() {
+                        None => None,
+                        Some(value)
+                            if upload
+                                && !p.resume.unwrap_or(false)
+                                && !p.recursive.unwrap_or(false) =>
+                        {
+                            Some(engine::files::ExpectedRemote::parse(value).ok_or_else(|| {
+                                fail("invalid_command", "invalid expected remote digest")
+                            })?)
+                        }
+                        Some(_) => {
+                            return Err(fail(
+                                "invalid_command",
+                                "editor checks require one unresumed upload",
+                            ))
+                        }
+                    };
                     let leasing = me.clone();
                     let open: engine::files::Opener<Box<dyn engine::files::FileTransport>> =
                         Box::pin(async move {
@@ -1378,6 +1397,7 @@ impl Daemon {
                         p.remote_path.clone(),
                         p.recursive.unwrap_or(false),
                         engine::files::Options {
+                            expected,
                             resume: p.resume.unwrap_or(false),
                             verify: p.verify.unwrap_or(false),
                         },

@@ -1982,6 +1982,10 @@ export interface TransferStartResult {
 export interface TransferEnqueueParams {
   host_id: string;
   direction: TransferDirection;
+  /**
+   * Guard a single editor upload with the approved remote SHA-256 or missing.
+   */
+  expected_remote?: string;
   local_path: string;
   remote_path: string;
   recursive?: boolean;

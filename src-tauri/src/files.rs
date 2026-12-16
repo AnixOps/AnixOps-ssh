@@ -605,6 +605,7 @@ pub async fn transfer_start(
     local: Option<String>,
     resume: Option<bool>,
     verify: Option<bool>,
+    expected_remote: Option<String>,
     events: Channel<TransferEvent>,
 ) -> Result<StartedTransfer, String> {
     let resume = resume.unwrap_or(false);
@@ -641,19 +642,22 @@ pub async fn transfer_start(
     if let Some(link) = daemon::files_link(&daemon, &host_id).await? {
         // Joins the host's transfer queue in the daemon: a few transfers run
         // at once on shared file sessions, the rest wait their turn.
+        let mut payload = json!({
+            "host_id": host_id,
+            "direction": if upload { "upload" } else { "download" },
+            "local_path": local.to_string_lossy(),
+            "remote_path": remote,
+            "recursive": expected_remote.is_none(),
+            "resume": resume,
+            "verify": verify,
+        });
+        // Omit the optional field for ordinary jobs, including on older daemons.
+        // A guarded save must be rejected if the daemon cannot check it.
+        if let Some(expected) = expected_remote {
+            payload["expected_remote"] = json!(expected);
+        }
         let started = link
-            .request(
-                "transfer.enqueue",
-                json!({
-                    "host_id": host_id,
-                    "direction": if upload { "upload" } else { "download" },
-                    "local_path": local.to_string_lossy(),
-                    "remote_path": remote,
-                    "recursive": true,
-                    "resume": resume,
-                    "verify": verify,
-                }),
-            )
+            .request("transfer.enqueue", payload)
             .await
             .map_err(|error| error.message)?;
         let id = started["transfer_id"]
@@ -681,6 +685,9 @@ pub async fn transfer_start(
         });
     }
     let connection = hosts::connection(&host_id)?;
+    if expected_remote.is_some() {
+        return Err("The shared connection closed. Reconnect before saving this edit.".to_owned());
+    }
     check_cli(&connection, resume)?;
     let env = askpass::env_for(&app, &connection.name, Some(&connection.id))?;
     let gate = files.gate(&host_id);
