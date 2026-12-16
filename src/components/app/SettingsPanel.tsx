@@ -461,6 +461,20 @@ export function SettingsPage({
                   onClick={() => update({ terminalInlineImages: !current.terminalInlineImages })}
                 />
               </SettingsRow>
+              <SettingsRow label={t.terminalCommandMarks} hint={t.terminalCommandMarksHint}>
+                <Switch
+                  on={current.terminalCommandMarks}
+                  label={t.terminalCommandMarks}
+                  onClick={() => update({ terminalCommandMarks: !current.terminalCommandMarks })}
+                />
+              </SettingsRow>
+              <SettingsRow label={t.terminalTimestamps} hint={t.terminalTimestampsHint}>
+                <Switch
+                  on={current.terminalTimestamps}
+                  label={t.terminalTimestamps}
+                  onClick={() => update({ terminalTimestamps: !current.terminalTimestamps })}
+                />
+              </SettingsRow>
               <SettingsRow label={t.autoReconnect} hint={t.autoReconnectHint}>
                 <Switch
                   on={current.terminalAutoReconnect}

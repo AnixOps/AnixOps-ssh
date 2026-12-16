@@ -996,6 +996,100 @@ check("通知", "alert-on-next-mark", "标签页菜单“命令结束时提醒�
   return `通知：${note.title} / ${note.body}`;
 });
 
+/** Runs two commands (the second fails) with the shell integration on, after enough output to have scrollback. */
+async function twoCommands(page) {
+  await page.evaluate(() => (window.__anixopsE2eIntegration = true));
+  await openHost(page);
+  await waitIntegrated(page);
+  await page.locator(".xterm-screen").last().click();
+  await runAndWait(page, "seq 1 120 >/dev/null; for i in $(seq 1 60); do echo filler-$i; done", "filler-60");
+  await run(page, "printf 'alpha\\nbeta\\n'");
+  await waitScreen(page, /^beta$/m);
+  await run(page, "sh -c 'echo oops; exit 3'");
+  await page.locator(".prompt-mark-failed").first().waitFor({ timeout: 10000 });
+}
+
+check("命令标记", "marks-error-and-tooltip", "每个提示符左边有一条标记，非零退出码为红色，悬停显示命令、退出码、用时和完成时间（iTerm2 Shell Integration marks）", async (page) => {
+  await twoCommands(page);
+  const title = await page.locator(".prompt-mark-failed").last().getAttribute("title");
+  if (!title || !/退出码 3/.test(title)) throw new Error(`红色标记的提示不对：${JSON.stringify(title)}`);
+  if (!/用时/.test(title) || !/完成于/.test(title)) throw new Error(`提示里缺少用时或完成时间：${JSON.stringify(title)}`);
+  await page.screenshot({ path: join(outDir, "marks-error-and-tooltip.png") });
+  return `红色标记：${title.replace(/\n/g, " | ")}`;
+});
+
+check("命令标记", "marks-jump-and-copy-output", "跳到上一个提示符（Ctrl+Shift+PageUp），命令面板“复制上一条命令的输出”得到那条命令的输出（iTerm2 Select Output of Last Command）", async (page) => {
+  await twoCommands(page);
+  const before = await term(page, (t) => t.buffer.active.viewportY);
+  await page.keyboard.press("Control+Shift+PageUp");
+  await page.waitForTimeout(300);
+  const after = await term(page, (t) => ({ y: t.buffer.active.viewportY, top: t.buffer.active.getLine(t.buffer.active.viewportY)?.translateToString(true) ?? "" }));
+  if (!(after.y < before)) throw new Error(`没有跳到上一个提示符：viewportY ${before} → ${after.y}`);
+  if (!/keyuser@/.test(after.top)) throw new Error(`跳转后第一行不是提示符：${JSON.stringify(after.top)}`);
+  await page.keyboard.press("Control+Shift+PageDown");
+  await setClipboard(page, "");
+  await page.keyboard.press("Control+Shift+K");
+  await page.keyboard.type("复制上一条命令的输出");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => navigator.clipboard.readText().then((text) => text !== ""), null, { timeout: 5000 });
+  const copied = await clipboard(page);
+  if (copied !== "oops") throw new Error(`复制的输出应是 oops，实际是 ${JSON.stringify(copied)}`);
+  return "上一个提示符在视口顶部；复制的输出恰为 oops";
+});
+
+check("命令标记", "marks-context-menu-output", "在某条命令的输出上右键：“复制此命令的输出”只复制这一条（不是最后一条）", async (page) => {
+  await twoCommands(page);
+  const row = await rowOf(page, "beta");
+  const point = await cellPoint(page, row.col + 1, row.row);
+  await page.mouse.click(point.x, point.y, { button: "right" });
+  await setClipboard(page, "");
+  await page.getByRole("menuitem", { name: "复制此命令的输出" }).click();
+  await page.waitForFunction(() => navigator.clipboard.readText().then((text) => text !== ""), null, { timeout: 5000 });
+  const copied = await clipboard(page);
+  if (copied !== "alpha\nbeta") throw new Error(`复制的输出应是 alpha、beta，实际是 ${JSON.stringify(copied)}`);
+  return "右键 beta 所在的输出，复制得到 alpha\\nbeta";
+});
+
+check("命令标记", "toolbelt-history", "工具带（Ctrl+Shift+J）的命令历史列出本终端的命令、退出码和用时；点一条跳到它；筛选可用", async (page) => {
+  await twoCommands(page);
+  await page.keyboard.press("Control+Shift+J");
+  const belt = page.locator("[data-toolbelt]");
+  await belt.waitFor({ timeout: 3000 });
+  const rows = belt.locator("[data-command-row]");
+  await rows.filter({ hasText: "printf" }).waitFor({ timeout: 5000 });
+  const failed = rows.filter({ hasText: "退出码 3" });
+  if ((await failed.count()) !== 1) throw new Error("工具带里没有带退出码 3 的那一条");
+  // Newest first.
+  const first = await rows.first().innerText();
+  if (!/退出码 3/.test(first)) throw new Error(`最新的命令应在最上面：${JSON.stringify(first)}`);
+  await belt.getByRole("searchbox").fill("printf");
+  if ((await rows.count()) !== 1) throw new Error("筛选后应只剩 printf 一条");
+  await rows.first().locator("button").first().click();
+  await page.screenshot({ path: join(outDir, "toolbelt-history.png") });
+  return "两条命令都在列表里，失败的带退出码，筛选和点击可用";
+});
+
+check("命令标记", "toolbelt-dirs-and-type", "最近目录：cd 之后目录出现在列表里，点一下把 cd 输入到终端但不回车；命令历史的“输入到终端”同样不回车", async (page) => {
+  await twoCommands(page);
+  const dir = `/tmp/e2e-belt-${Math.random().toString(36).slice(2, 8)}`;
+  await runAndWait(page, `mkdir -p ${dir} && cd ${dir}`);
+  await page.keyboard.press("Control+Shift+J");
+  const belt = page.locator("[data-toolbelt]");
+  await belt.getByRole("radio", { name: "最近目录" }).click();
+  const entry = belt.locator("[data-dir-row]", { hasText: dir });
+  await entry.waitFor({ timeout: 5000 });
+  // Clicking the tab switch left the keyboard on it; typing goes to the terminal once that has it again.
+  await page.locator(".xterm-screen").last().click();
+  await runAndWait(page, "cd /");
+  await entry.click();
+  await waitScreen(page, new RegExp(`cd -- '${dir}'`), { timeout: 5000 });
+  // Nothing was run: clear the typed line, and the shell is still in /.
+  await page.keyboard.press("Control+u");
+  const where = await remoteOutput(page, "pwd");
+  if (where !== "/") throw new Error(`点击不应执行 cd，当前目录是 ${where}`);
+  return `点击后输入了 cd -- '${dir}'（没有回车）`;
+});
+
 check("复制粘贴", "right-click-menu", "右键：应用自己的菜单（复制/粘贴/清屏…），不是浏览器默认菜单", async (page) => {
   await openHost(page);
   const box = await page.locator(".xterm-screen").last().boundingBox();

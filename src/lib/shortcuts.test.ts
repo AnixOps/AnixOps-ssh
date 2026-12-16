@@ -57,6 +57,12 @@ describe("shortcuts on Windows and Linux", () => {
     expect(pc({ key: "PageUp", altKey: true })).toBeNull();
   });
 
+  it("toggles the toolbelt with Ctrl+Shift+J, never with plain Ctrl+J (the shell's newline)", () => {
+    expect(pc({ key: "J" })).toBe("toggle-toolbelt");
+    expect(pc({ key: "J", altKey: true })).toBeNull();
+    expect(resolveShortcut(key({ key: "j", ctrlKey: true }), false)).toBeNull();
+  });
+
   it("leaves plain Ctrl shortcuts to the shell", () => {
     expect(resolveShortcut(key({ key: "d", ctrlKey: true }), false)).toBeNull();
     expect(resolveShortcut(key({ key: "w", ctrlKey: true }), false)).toBeNull();
@@ -89,6 +95,11 @@ describe("shortcuts on macOS", () => {
     expect(mac({ key: "w" })).toBe("close-tab");
     expect(mac({ key: "e" })).toBe("toggle-files");
     expect(mac({ key: "f" })).toBe("find");
+  });
+
+  it("toggles the toolbelt with Cmd+Shift+J", () => {
+    expect(mac({ key: "J", shiftKey: true })).toBe("toggle-toolbelt");
+    expect(mac({ key: "j" })).toBeNull();
   });
 
   it("opens paste history, the composer and notes with Cmd+Shift+Y / M / L, leaving plain Cmd+M (minimise) and Cmd+L alone", () => {

@@ -45,6 +45,8 @@ export interface Tab {
   filesMounted: boolean;
   /** The server monitor beside the terminal (SSH hosts only). */
   monitorOpen: boolean;
+  /** The toolbelt (commands, folders) beside the terminal; shares its place with the files pane. */
+  toolbeltOpen?: boolean;
   /** The tab group this tab is in; the group's tabs sit side by side. */
   groupId?: string | null;
 }
@@ -66,6 +68,7 @@ export function TabBar({
   onToggleFiles,
   monitorAvailable,
   onToggleMonitor,
+  onToggleToolbelt,
   onSplit,
   onExitFocus,
   groups,
@@ -102,6 +105,8 @@ export function TabBar({
   /** The active tab is an SSH host the monitor can read. */
   monitorAvailable: boolean;
   onToggleMonitor: () => void;
+  /** Opens or closes the toolbelt of a tab. */
+  onToggleToolbelt: (key: string) => void;
   onSplit: (axis: Axis) => void;
   /** Shown in focus mode, where the bar is all that is left of the window's chrome. */
   onExitFocus?: () => void;
@@ -222,6 +227,13 @@ export function TabBar({
             const tab = tabs[menuIndex];
             if (tab) terminalFor(tab.panes.focused)?.setAlertNext?.(!tab.status.alertNext);
           },
+        },
+        {
+          key: "toolbelt",
+          label: t.toolbelt,
+          shortcut: shortcutHint("toggle-toolbelt"),
+          checked: Boolean(tabs[menuIndex]?.toolbeltOpen),
+          onSelect: () => onToggleToolbelt(menu.key),
         },
         "separator",
         ...groupItems(),

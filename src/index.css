@@ -41,19 +41,35 @@
   transform: translateX(-11px);
   pointer-events: auto;
   background-color: var(--color-label-3);
-  opacity: 0.5;
+  opacity: 0.3;
 }
+/* A command that is running is the accent, a failed one the error colour; one
+   that succeeded stays neutral, so only what needs a look stands out. */
 .prompt-mark-running {
   background-color: var(--accent);
   opacity: 1;
 }
 .prompt-mark-succeeded {
-  background-color: var(--color-success);
-  opacity: 1;
+  background-color: var(--color-label-3);
+  opacity: 0.6;
 }
 .prompt-mark-failed {
   background-color: var(--color-danger);
   opacity: 1;
+}
+
+/* A command's start time at the right end of its prompt line. The app hides it
+   where the line has text under it; it never takes a click. */
+.prompt-stamp {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  pointer-events: none;
+  font-family: var(--font-app-mono);
+  font-size: var(--type-caption-size);
+  color: var(--color-label-3);
+  white-space: nowrap;
+  overflow: hidden;
 }
 
 @layer base {

@@ -41,6 +41,7 @@ import {
   type Tunnel,
 } from "@/lib/backend";
 import { t } from "@/lib/i18n";
+import { markEntries } from "@/lib/paletteMarks";
 import { findSavedHost, formatTarget, parseTarget, type Target } from "@/lib/quickConnect";
 import { shortcutHint } from "@/lib/shortcutTable";
 import { terminalFor } from "@/lib/terminals";
@@ -104,6 +105,7 @@ export function CommandPalette({
   onImport,
   onToggleFiles,
   onToggleMonitor,
+  onToggleToolbelt,
   onPaneAction,
   paneCount,
   maximised,
@@ -128,6 +130,7 @@ export function CommandPalette({
   onToggleFiles: () => void;
   /** Set when the active tab is an SSH host the monitor can read. */
   onToggleMonitor?: () => void;
+  onToggleToolbelt: () => void;
   onPaneAction: (action: PaneAction) => void;
   /** Panes in the active tab; 0 without one. */
   paneCount: number;
@@ -161,6 +164,7 @@ export function CommandPalette({
       ...(activeHostTab
         ? [{ id: "files", section: t.paletteActions, title: t.toggleFiles, subtitle: shortcutHint("toggle-files"), icon: FolderOpen, run: onToggleFiles }]
         : []),
+      ...markEntries(terminal, onToggleToolbelt).map((entry): Item => ({ ...entry, section: t.paletteActions })),
       ...(onToggleMonitor
         ? [{ id: "monitor", section: t.paletteActions, title: t.toggleMonitor, subtitle: "", icon: Activity, run: onToggleMonitor }]
         : []),
@@ -265,6 +269,7 @@ export function CommandPalette({
     onImport,
     onToggleFiles,
     onToggleMonitor,
+    onToggleToolbelt,
     onPaneAction,
     onNav,
     onShortcutList,

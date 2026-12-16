@@ -41,6 +41,10 @@ export interface Settings {
   terminalAutoReconnect: boolean;
   /** Pictures in the output (imgcat, sixel) are drawn in the terminal. */
   terminalInlineImages: boolean;
+  /** A bar at each prompt that shows how its command ended (needs shell integration). */
+  terminalCommandMarks: boolean;
+  /** Each command's start time at the right edge of its prompt line, where it fits. */
+  terminalTimestamps: boolean;
   /** The command "Open in editor" starts with the file appended; empty uses the system's default application. */
   editorCommand: string;
   /** The files pane shows the folder the terminal is in (needs shell integration). */
@@ -83,6 +87,8 @@ let current: Settings = {
   terminalMouseReporting: true,
   terminalAutoReconnect: true,
   terminalInlineImages: true,
+  terminalCommandMarks: true,
+  terminalTimestamps: false,
   editorCommand: "",
   followTerminalFolder: false,
   filesDoubleClick: "edit",

@@ -7,6 +7,7 @@ import { VaultUnlockDialog } from "@/components/app/VaultUnlockDialog";
 import { CommandPalette, type PaneAction } from "@/components/app/CommandPalette";
 import { DeepLinkHandler } from "@/components/app/DeepLinkHandler";
 import { FilesPane } from "@/components/app/FilesPane";
+import { Toolbelt } from "@/components/app/Toolbelt";
 import { MonitorPane } from "@/components/app/MonitorPane";
 import { BroadcastBar } from "@/components/app/PaneOverlays";
 import { monitorOpenByDefault, rememberMonitorOpen, useMonitorLayout } from "@/lib/monitorPrefs";
@@ -650,8 +651,23 @@ export function App() {
   }, []);
 
   const setFilesOpen = useCallback((key: string, filesOpen: boolean) => {
-    setTabs((current) => current.map((tab) => (tab.key === key && tab.hostId ? { ...tab, filesOpen, filesMounted: true } : tab)));
+    // The files pane and the toolbelt share one place beside the terminal.
+    setTabs((current) =>
+      current.map((tab) => (tab.key === key && tab.hostId ? { ...tab, filesOpen, filesMounted: true, toolbeltOpen: filesOpen ? false : tab.toolbeltOpen } : tab)),
+    );
   }, []);
+  const setToolbeltOpen = useCallback((key: string, toolbeltOpen: boolean) => {
+    setTabs((current) => current.map((tab) => (tab.key === key ? { ...tab, toolbeltOpen, filesOpen: toolbeltOpen ? false : tab.filesOpen } : tab)));
+  }, []);
+  const toggleToolbelt = useCallback(
+    (key?: string) => {
+      const tab = tabs.find((candidate) => candidate.key === (key ?? activeKey));
+      if (!tab) return;
+      setToolbeltOpen(tab.key, !tab.toolbeltOpen);
+      if (tab.toolbeltOpen) focusTerminal(tab.panes.focused);
+    },
+    [tabs, activeKey, setToolbeltOpen],
+  );
   // The terminal's smart-selection menu: connect to an address, show a path.
   useEffect(() => onQuickConnectRequested(quickConnect), [quickConnect]);
   useEffect(
@@ -810,6 +826,7 @@ export function App() {
       // Closing acts on the focused pane first; the last pane closes the tab.
       else if (shortcut === "close-tab" && activeTab) closePane(activeTab.key, activeTab.panes.focused);
       else if (shortcut === "toggle-files") toggleFiles();
+      else if (shortcut === "toggle-toolbelt") toggleToolbelt();
       else if (shortcut === "paste-history" && activeTab) openPasteHistory();
       else if (shortcut === "composer" && activeTab) toggleComposerFor(activeTab);
       else if (shortcut === "session-notes" && activeTab) toggleNotes();
@@ -830,7 +847,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [activeKey, activeTab, closePane, focusMode, focusSearch, openLocal, paneAction, setFocusMode, setNav, tabGroups, tabs, toggleComposerFor, toggleFiles, toggleSidebar, updatePanes]);
+  }, [activeKey, activeTab, closePane, focusMode, focusSearch, openLocal, paneAction, setFocusMode, setNav, tabGroups, tabs, toggleComposerFor, toggleFiles, toggleToolbelt, toggleSidebar, updatePanes]);
 
   return (
     <MotionConfig reducedMotion="user">
@@ -940,6 +957,7 @@ export function App() {
               onToggleFiles={toggleFiles}
               monitorAvailable={monitorHost(activeTab?.hostId ?? null) !== null}
               onToggleMonitor={toggleMonitor}
+              onToggleToolbelt={toggleToolbelt}
               onSplit={splitActive}
               onExitFocus={focused ? () => setFocusMode(false) : undefined}
               groups={tabGroups.groups}
@@ -983,6 +1001,7 @@ export function App() {
                 width: workspaceWidth,
                 monitor: { open: Boolean(host && tab.monitorOpen), ...monitorLayout },
                 filesOpen: Boolean(tab.hostId && tab.filesMounted && tab.filesOpen),
+                toolbeltOpen: Boolean(tab.toolbeltOpen),
               });
               return (
               <div key={tab.key} className="relative flex h-full" hidden={tab.key !== activeKey}>
@@ -1029,6 +1048,16 @@ export function App() {
                   />
                 )}
                 </div>
+                {tab.toolbeltOpen && (
+                  <Toolbelt
+                    paneKey={tab.panes.focused}
+                    hostId={tab.hostId}
+                    hostName={tab.title}
+                    environment={tab.hostId ? environments.get(tab.hostId) ?? null : null}
+                    overlay={fit.toolbeltOverlay}
+                    onClose={() => setToolbeltOpen(tab.key, false)}
+                  />
+                )}
                 {tab.hostId && tab.filesMounted && (
                   <FilesPane
                     hostId={tab.hostId}
@@ -1116,6 +1145,7 @@ export function App() {
           onImport={() => setImporting(true)}
           onToggleFiles={toggleFiles}
           onToggleMonitor={monitorHost(activeTab?.hostId ?? null) ? toggleMonitor : undefined}
+          onToggleToolbelt={() => toggleToolbelt()}
           onPaneAction={paneAction}
           paneCount={activeTab ? leaves(activeTab.panes.tree).length : 0}
           maximised={activeTab?.panes.maximised != null}
