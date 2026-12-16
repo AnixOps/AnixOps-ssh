@@ -52,6 +52,8 @@ import { commandNames, loadSpec } from "@/lib/completion/specs";
 import { lastLines } from "@/lib/terminalText";
 import { useDrivenBy } from "@/lib/mcpDriven";
 import { attachShellIntegration, type ShellIntegrationHandle } from "@/lib/shellIntegration/attach";
+import { attachSessionAlerts, type SessionAlerts } from "@/lib/triggers/session";
+import type { TabActivity } from "@/lib/tabStatus";
 import { clearTerminalCwd, publishTerminalCwd } from "@/lib/terminalCwd";
 import { ShellIntegrationLineSource } from "@/lib/shellIntegration/lineSource";
 import { pasteNeedsConfirm, type BroadcastScope, targetsFor } from "@/lib/broadcast";
@@ -96,6 +98,10 @@ export interface SessionMeta {
   remoteTitle?: string;
   /** The bell rang while the pane was not in front. */
   bell?: boolean;
+  /** What the tab says at a glance: a command runs, the terminal waits, a command finished out of sight. */
+  activity?: TabActivity;
+  /** "Alert when this command finishes" is armed. */
+  alertNext?: boolean;
 }
 
 export type SessionStatus = (
@@ -177,6 +183,9 @@ export function TerminalView({
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const actionsRef = useRef({ copy: () => {}, paste: () => {}, clear: () => {} });
   const metaRef = useRef<SessionMeta>({});
+  const alertsRef = useRef<SessionAlerts | null>(null);
+  const hostNameRef = useRef(hostName);
+  hostNameRef.current = hostName;
   const statusRef = useRef<SessionStatus>({ state: "connecting" });
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -184,6 +193,7 @@ export function TerminalView({
   const report = useCallback(
     (next: SessionStatus) => {
       endedRef.current = next.state === "exited";
+      if (endedRef.current) alertsRef.current?.ended();
       const full = { ...next, ...metaRef.current };
       statusRef.current = full;
       setStatus(full);
@@ -277,7 +287,22 @@ export function TerminalView({
       const cursor = cursorOf();
       return { x: cursor.x, y: cursor.absoluteY, cols: cursor.cols };
     });
-    const integration = attachShellIntegration(terminal, lineSource);
+    // Triggers, the bell, OSC 9 / 777 and the tab's status dot.
+    const alerts = attachSessionAlerts(terminal, {
+      tabKey,
+      hostId,
+      label: () => hostNameRef.current || t.localTerminal,
+      attending: () => activeRef.current && document.hasFocus(),
+      setMeta: updateMeta,
+      canSend: () => sessionRef.current !== null && !endedRef.current,
+      send: (data) => sessionRef.current?.write(data),
+      theme: () => terminalTheme(),
+      onSlowRule: (name) => console.warn(t.ruleSlow.replace("{name}", name)),
+    });
+    alertsRef.current = alerts;
+    const onWindowFocus = () => activeRef.current && alerts.attend();
+    window.addEventListener("focus", onWindowFocus);
+    const integration = attachShellIntegration(terminal, lineSource, (event) => alerts.integrationEvent(event));
     // The files pane can follow this terminal's folder.
     const cwdOwner = Symbol("terminal");
     if (hostId) {
@@ -555,9 +580,6 @@ export function TerminalView({
       return true;
     });
     const titleChange = terminal.onTitleChange((title) => updateMeta({ remoteTitle: sanitizeTitle(title) || undefined }));
-    const bell = terminal.onBell(() => {
-      if (!activeRef.current) updateMeta({ bell: true });
-    });
     // The view fits at once; the session hears the size once dragging
     // settles, so the remote app redraws once instead of on every frame.
     const sendResize = trailingDebounce(
@@ -739,6 +761,7 @@ export function TerminalView({
       paste: (text) => terminal.paste(text),
       connected: () => sessionRef.current !== null,
       focus: () => terminal.focus(),
+      setAlertNext: (on) => alerts.setAlertNext(on),
       busy() {
         if (!sessionRef.current) return null;
         const command = integrationRef.current?.running();
@@ -823,7 +846,9 @@ export function TerminalView({
       mouseOff.dispose();
       stopMouseSetting();
       titleChange.dispose();
-      bell.dispose();
+      window.removeEventListener("focus", onWindowFocus);
+      alerts.dispose();
+      alertsRef.current = null;
       window.clearTimeout(typingTimer);
       sendResize.cancel();
       scheme.removeEventListener("change", updateTheme);
@@ -841,7 +866,7 @@ export function TerminalView({
 
   useEffect(() => {
     if (!active) return;
-    if (metaRef.current.bell) updateMeta({ bell: false });
+    if (document.hasFocus()) alertsRef.current?.attend();
     const frame = window.requestAnimationFrame(() => {
       fitRef.current?.fit();
       terminalRef.current?.focus();

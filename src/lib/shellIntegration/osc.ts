@@ -17,7 +17,13 @@ export type IntegrationEvent =
   /** The command finished. */
   | { kind: "commandEnd"; exitCode: number | null }
   /** The shell is in this directory. */
-  | { kind: "cwd"; path: string };
+  | { kind: "cwd"; path: string }
+  /** A program or hook set the tab's status (`OSC 6973 ; status=waiting ST`). */
+  | { kind: "status"; status: ReportedStatus };
+
+/** What `status=` may say: the four tab statuses, or `clear` to remove it. */
+export type ReportedStatus = "running" | "waiting" | "done" | "error" | "clear";
+const REPORTED_STATUSES: readonly string[] = ["running", "waiting", "done", "error", "clear"];
 
 /** Decodes `%XX` escapes as UTF-8; malformed escapes stay as they are. */
 export function percentDecode(text: string): string {
@@ -42,6 +48,10 @@ export function parseIntegrationOsc(data: string): IntegrationEvent | null {
   const separator = data.indexOf(";");
   const kind = separator < 0 ? data : data.slice(0, separator);
   const payload = separator < 0 ? "" : data.slice(separator + 1);
+  if (kind.startsWith("status=")) {
+    const status = kind.slice("status=".length).trim().toLowerCase();
+    return REPORTED_STATUSES.includes(status) ? { kind: "status", status: status as ReportedStatus } : null;
+  }
   switch (kind) {
     case "R":
       return { kind: "ready", shell: payload };

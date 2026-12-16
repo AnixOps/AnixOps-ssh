@@ -60,6 +60,8 @@ Percent-encoding is byte-wise on UTF-8: everything except
 `A-Z a-z 0-9 / . _ ~ -` becomes `%XX` (uppercase hex). A reader decodes bytes
 and then UTF-8, and leaves malformed escapes alone.
 
+| `status=<value>` | none (the value is part of the kind) | sets the tab's status dot: `running`, `waiting`, `done`, `error`, or `clear`. Sent by programs and hooks, not by the scripts. Unknown values are ignored |
+
 A normal command produces `D` of the previous command, `P`, `A`, the prompt,
 `B`, the user's typing, `C;<line>`, the command's output, and so on. `D`
 without a preceding `C` (fish reports the end of the delivery line) must be
@@ -102,3 +104,25 @@ A unit test in `crates/easysshd/src/integration.rs` checks this. CI runs
 and an end-to-end test that runs `false` and `cd /tmp` in each shell and checks
 the sequences carry exit status 1 and `/tmp`
 (`crates/easyssh-e2e/tests/shell_integration.rs`).
+
+## Tab status and notifications from programs
+
+Any program on the server (a Claude Code hook, a build script, a long job) can
+tell AnixOps SSH what the terminal is doing, with no shell integration needed:
+
+```sh
+printf '\e]6973;status=waiting\a'     # the tab shows "waiting for input"
+printf '\e]6973;status=done\a'        # done / error / running / clear
+printf '\e]9;Build finished\a'        # a system notification (iTerm2's OSC 9)
+printf '\e]777;notify;Deploy;3 hosts updated\a'   # title and body (VTE, Ghostty)
+```
+
+- The status dot has a shape and colour per status, a tooltip and an accessible
+  name. `waiting`, `done` and `error` clear when the person types in the tab or
+  comes back to it; `running` stays until a new status or `clear`. With shell
+  integration, a command that starts sets `running`, and one that ends out of
+  sight sets `done` (exit 0) or `error`.
+- OSC 9 and OSC 777 notifications are on by default (Settings > Triggers & alerts).
+  The title starts with the host's name, control characters are removed, text is
+  cut to 80 / 240 characters, a sequence over 4096 characters is dropped, and a
+  tab gets at most 3 in 10 seconds. `OSC 9;4;...` (progress) is not a notification.
