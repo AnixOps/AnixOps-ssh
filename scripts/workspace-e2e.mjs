@@ -6,10 +6,14 @@ export async function checkWorkspace(browser, baseUrl) {
   const host = page.getByRole("button", { name: /prod-web-01/ }).first();
   const terminals = page.locator(".xterm-screen:visible");
   const follow = page.getByRole("button", { name: "跟随终端目录", exact: true });
+  // Until the first shell report this same control offers to enable the
+  // integration. Wait for its actual action, not simply for a mounted button.
+  const ready = follow.and(page.locator('[aria-description="文件面板会跟随终端的当前目录"]'));
   const checkPath = (path) => page.waitForFunction((path) =>
     [...document.querySelectorAll("input")].some((el) => el.offsetWidth && el.value === path), path);
   const cd = async (path, screen = terminals.first()) => {
     await screen.click();
+    await ready.and(page.locator('[aria-pressed="true"]')).waitFor();
     await page.keyboard.type("cd " + path);
     await page.keyboard.press("Enter");
     await checkPath(path);
@@ -19,7 +23,7 @@ export async function checkWorkspace(browser, baseUrl) {
     await host.dblclick();
     await terminals.first().waitFor();
     await page.keyboard.press("Control+Shift+E");
-    await follow.click();
+    await ready.click();
     await cd("/home/deploy/app");
     // Measure the actual xterm grid after opening the file browser.
     await page.getByRole("button", { name: "展开监控", exact: true }).first().waitFor();

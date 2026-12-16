@@ -816,6 +816,7 @@ export function FilesPane({
               variant="quiet"
               size="icon-sm"
               aria-label={t.followTerminal}
+              aria-description={terminal.integration ? t.followTerminalOn : t.followTerminalNeedsIntegration}
               aria-pressed={follow && terminal.integration}
               className={cn(follow && terminal.integration && "bg-accent-soft text-(--accent)", !terminal.integration && "text-label-3")}
               onClick={() =>
