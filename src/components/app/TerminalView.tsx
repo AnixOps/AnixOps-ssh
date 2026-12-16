@@ -132,6 +132,7 @@ export function TerminalView({
   active,
   onStatus,
   onSession,
+  onCellWidth,
   broadcast = null,
   environment = null,
   hostName = "",
@@ -147,6 +148,7 @@ export function TerminalView({
   active: boolean;
   onStatus: (key: string, status: SessionStatus) => void;
   /** Reports the daemon session behind this view, so a layout can be restored. */
+  onCellWidth?: (width: number) => void;
   onSession?: (key: string, sessionId: string) => void;
   /** Set while this pane receives broadcast input; shows the indicator. */
   broadcast?: BroadcastScope;
@@ -348,7 +350,7 @@ export function TerminalView({
     if (hostId) {
       // A folder comes from the integration script or a plain OSC 7 report.
       lineSource.onChange(() =>
-        publishTerminalCwd(hostId, cwdOwner, { integration: lineSource.isActive() || lineSource.cwd() !== undefined, cwd: lineSource.cwd() }),
+        publishTerminalCwd(tabKey, cwdOwner, { integration: lineSource.isActive() || lineSource.cwd() !== undefined, cwd: lineSource.cwd() }),
       );
     }
     integrationRef.current = integration;
@@ -1117,7 +1119,7 @@ export function TerminalView({
       stopView();
       stopPrefs();
       integration.dispose();
-      if (hostId) clearTerminalCwd(hostId, cwdOwner);
+      if (hostId) clearTerminalCwd(tabKey, cwdOwner);
       integrationRef.current = null;
       writeParsed.dispose();
       searchResults.dispose();
@@ -1173,6 +1175,20 @@ export function TerminalView({
     });
     return () => window.cancelAnimationFrame(frame);
   }, [active, updateMeta]);
+
+  // A different font or zoom changes the pixel budget for 80 columns.
+  // Observe only the focused terminal. Measuring must never restart a session.
+  useEffect(() => {
+    const terminal = terminalRef.current;
+    const screen = terminal?.element?.querySelector(".xterm-screen");
+    if (!active || !terminal || !screen || !onCellWidth) return;
+    const observer = new ResizeObserver(() => {
+      const width = screen.getBoundingClientRect().width;
+      if (width > 0 && terminal.cols > 0) onCellWidth(Math.round((width / terminal.cols) * 10) / 10);
+    });
+    observer.observe(screen);
+    return () => observer.disconnect();
+  }, [active, hostId, sessionId, onCellWidth]);
 
   // The badge strip changes the usable height.
   useEffect(() => {
@@ -1252,7 +1268,7 @@ export function TerminalView({
         entries.push({ key: "smart-open", label: t.smartOpenLink, icon: <SquareArrowOutUpRight />, onSelect: () => void openUrl(smart.text).catch(console.error) });
       } else if (action === "open-in-files") {
         // Only a remote host has a files pane.
-        if (hostId) entries.push({ key: "smart-files", label: t.smartOpenInFiles, icon: <FolderOpen />, onSelect: () => requestOpenInFiles(hostId, smart.text) });
+        if (hostId) entries.push({ key: "smart-files", label: t.smartOpenInFiles, icon: <FolderOpen />, onSelect: () => requestOpenInFiles(tabKey, smart.text) });
       } else if (action === "quick-connect" && address) {
         const target = { user: null, host: address.host, port: address.port ?? 22 };
         entries.push({

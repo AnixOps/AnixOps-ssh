@@ -4,6 +4,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
+import { checkWorkspace } from "./workspace-e2e.mjs";
 import { auditLayout } from "./layout-audit.mjs";
 
 const [baseUrl = "http://localhost:4173", outDir = "screenshots"] = process.argv.slice(2);
@@ -518,6 +519,7 @@ async function playScene(context, scene, { en = false } = {}) {
 }
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+if (!process.env.ONLY || process.env.ONLY.split(",").includes("workspace")) await checkWorkspace(browser, baseUrl);
 const errors = [];
 const layout = [];
 let saved = 0;

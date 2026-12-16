@@ -27,7 +27,7 @@ import {
   X,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useConfirm } from "@/components/ui/confirm";
@@ -102,7 +102,6 @@ import {
   type SortKey,
 } from "@/lib/fileList";
 import { followTarget, onTerminalCwd, terminalCwd } from "@/lib/terminalCwd";
-import { takeOpenInFiles } from "@/lib/terminalActions";
 
 interface TransferItem {
   id: string;
@@ -136,12 +135,16 @@ const joinPath = (dir: string, name: string) => (dir.endsWith("/") ? dir + name 
 
 
 export function FilesPane({
+  paneId,
+  request,
   hostId,
   visible,
   overlay = false,
   active,
   onClose,
 }: {
+  paneId: string;
+  request?: { path: string };
   hostId: string;
   visible: boolean;
   /** Float over the terminal instead of taking width (workspaceFit.ts). */
@@ -178,17 +181,24 @@ export function FilesPane({
   const [follow, setFollow] = useState(settings().followTerminalFolder);
   const [sort, setSort] = useState<FileSort>(savedSort);
   const [showHidden, setShowHidden] = useState(savedShowHidden);
-  const [terminal, setTerminal] = useState(() => terminalCwd(hostId));
+  const terminal = useSyncExternalStore(
+    useCallback((notify: () => void) => onTerminalCwd(paneId, notify), [paneId]),
+    () => terminalCwd(paneId),
+  );
+  const navigation = useRef(0);
+  const handled = useRef<typeof request>(undefined);
   /** The listing of `cwdRef`, for checking what an upload would replace. */
   const entriesRef = useRef<RemoteFile[]>([]);
 
   const navigate = useCallback(
     async (files: FilesHandle, path: string, typed = false, notFolder?: () => void) => {
+      const version = ++navigation.current;
       setLoading(true);
       setActionError(null);
       try {
         // A typed location may name a file: show its folder with it selected.
         const found = typed ? await locate(files.list, path) : { dir: path, entries: await files.list(path), select: null };
+        if (version !== navigation.current) return;
         setEntries(found.entries);
         entriesRef.current = found.entries;
         setCwd(found.dir);
@@ -198,12 +208,13 @@ export function FilesPane({
         setReveal(found.select);
         setEditing(null);
       } catch (reason) {
+        if (version !== navigation.current) return;
         setPathInput(cwdRef.current);
         // A symbolic link that cannot be listed most likely points at a file.
         if (notFolder) notFolder();
         else setActionError(String(reason));
       } finally {
-        setLoading(false);
+        if (version === navigation.current) setLoading(false);
       }
     },
     [],
@@ -232,6 +243,7 @@ export function FilesPane({
       .catch((reason) => !disposed && setConnectError(String(reason)));
     return () => {
       disposed = true;
+      navigation.current++;
       opened?.close();
     };
   }, [hostId, attempt, navigate]);
@@ -537,29 +549,26 @@ export function FilesPane({
     [],
   );
 
-  // "Open in file pane" from the terminal's smart-selection menu: the path
-  // (a file is shown in its folder, selected) once the pane is connected.
-  useEffect(() => {
-    if (!handle) return;
-    return takeOpenInFiles(hostId, (path) => void navigate(handle, resolvePath(path, cwdRef.current, handle.home), true));
-  }, [handle, hostId, navigate]);
-
   useEffect(() => onSettings((next) => setFollow(next.followTerminalFolder)), []);
-  useEffect(() => onTerminalCwd(hostId, setTerminal), [hostId]);
-  useEffect(() => setTerminal(terminalCwd(hostId)), [hostId]);
 
-  // Follows the terminal's folder once it has stayed put for a moment. The
-  // pane's own folder is read when the timer fires, so browsing elsewhere is
-  // only undone by the terminal's next move.
+  // Explicit requests belong to this tab even while SFTP is connecting.
+  // Manual browsing during the debounce interval takes precedence.
   useEffect(() => {
     if (!handle) return;
+    if (request && handled.current !== request) {
+      handled.current = request;
+      void navigate(handle, resolvePath(request.path, cwdRef.current || handle.home, handle.home), true);
+      return;
+    }
+    const version = navigation.current;
     if (!followTarget({ enabled: follow, state: terminal, shown: "" })) return;
     const timer = setTimeout(() => {
+      if (version !== navigation.current) return;
       const target = followTarget({ enabled: follow, state: terminal, shown: cwdRef.current });
       if (target) void navigate(handle, target, false, () => {});
     }, FOLLOW_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [follow, terminal, handle, navigate]);
+  }, [follow, terminal, handle, navigate, paneId, request]);
 
   const open = (entry: RemoteFile) => {
     if (!handle) return;

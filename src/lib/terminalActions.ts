@@ -16,34 +16,15 @@ export function onQuickConnectRequested(handler: (target: Target) => void): () =
   return () => void connectListeners.delete(handler);
 }
 
-/** Paths waiting for a files pane that is not open yet, by host id. */
-const pending = new Map<string, string>();
-const filesListeners = new Set<(hostId: string) => void>();
-const takers = new Map<string, (path: string) => void>();
+type OpenPath = (paneId: string, path: string) => void;
+const filesListeners = new Set<OpenPath>();
 
-/** Shows a path from the output in the files pane of this host (opening the pane first). */
-export function requestOpenInFiles(hostId: string, path: string): void {
-  const taker = takers.get(hostId);
-  if (taker) taker(path);
-  else pending.set(hostId, path);
-  for (const listener of filesListeners) listener(hostId);
+/** Route through the tab owner. A hidden file pane must never consume another tab's request. */
+export function requestOpenInFiles(paneId: string, path: string): void {
+  for (const listener of filesListeners) listener(paneId, path);
 }
 
-/** The app opens the pane of the host's tab. */
-export function onOpenInFilesRequested(handler: (hostId: string) => void): () => void {
+export function onOpenInFilesRequested(handler: OpenPath): () => void {
   filesListeners.add(handler);
   return () => void filesListeners.delete(handler);
-}
-
-/** A files pane that is ready takes what was asked for it, now and later. */
-export function takeOpenInFiles(hostId: string, taker: (path: string) => void): () => void {
-  takers.set(hostId, taker);
-  const waiting = pending.get(hostId);
-  if (waiting !== undefined) {
-    pending.delete(hostId);
-    taker(waiting);
-  }
-  return () => {
-    if (takers.get(hostId) === taker) takers.delete(hostId);
-  };
 }

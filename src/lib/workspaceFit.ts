@@ -28,18 +28,24 @@ export function fitWorkspace({
   monitor,
   filesOpen,
   toolbeltOpen = false,
+  cellWidth = 8,
 }: {
   width: number;
   monitor: { open: boolean; collapsed: boolean; width: number };
   filesOpen: boolean;
   toolbeltOpen?: boolean;
+  cellWidth?: number;
 }): WorkspaceFit {
   const fit = { monitorRail: false, filesOverlay: false, toolbeltOverlay: false };
   // Not measured yet (a hidden tab): keep the user's layout.
   if (width <= 0) return fit;
   const files = filesOpen ? FILES_WIDTH : toolbeltOpen ? TOOLBELT_WIDTH : 0;
   let side = monitor.open ? (monitor.collapsed ? MONITOR_RAIL_WIDTH : monitor.width) : 0;
-  if (width - side - files >= TERMINAL_MIN_WIDTH) return fit;
+  // Fold the monitor before compressing a terminal between two side panes.
+  // Leave room for the terminal padding and scrollbar. Keep the smaller hard
+  // floor for overlays, so both the prompt and files remain usable side by side.
+  const preferred = files ? Math.max(TERMINAL_MIN_WIDTH, Math.ceil(80 * cellWidth) + 32) : TERMINAL_MIN_WIDTH;
+  if (width - side - files >= preferred) return fit;
   if (monitor.open && !monitor.collapsed) {
     fit.monitorRail = true;
     side = MONITOR_RAIL_WIDTH;
