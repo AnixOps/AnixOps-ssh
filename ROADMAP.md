@@ -59,7 +59,7 @@ first. Details per phase are in
 | 3 | v2.0 | Store | SQLite with v1 migration (done: hosts, groups, settings and known hosts now live in `easyssh.db`), importers from every common client (done: OpenSSH config, PuTTY, SecureCRT, MobaXterm, Xshell, FinalShell, Termius, Ansible inventories and CSV, with preview, duplicate handling and an Import hosts dialog; services: AnixOps Control nodes through the admin API and JumpServer assets through signed requests with an optional KoKo gateway, with re-sync by source key) |
 | 4 | v2.1 | Vault | Encrypted passwords, keys and key passphrases with a device key in the OS keychain and an optional Argon2id vault passphrase, auto-lock, askpass answers from the vault (done, step 1); Windows Hello, Touch ID and serial ports (done); FIDO2 `sk-ed25519` / `sk-ecdsa` SSH keys on the built-in engine with touch and PIN prompts (done: Linux and macOS over USB HID, Windows through the Windows WebAuthn API; Windows without the API keeps OpenSSH for them); FIDO2 vault unlock (done: `hmac-secret` credentials wrap the device key, up to four keys, touch and PIN prompts; Linux and macOS over USB HID, Windows through the WebAuthn API on Windows 11) |
 | 5 | v2.2 | Sync | Open-source self-hosted server, signed end-to-end encrypted sync, team vaults (done in the app, step 1: sign up and in, personal sync across devices with field-level merge and restorable history, team vaults with roles and safety-number checks, Git sync is now "Backup to Git"; vault key rotation on member removal, dated device revocation, certificate expiry and a batch push are done; next: a hosted offer) |
-| 6 | v2.x | Terminal | Splits and broadcast, shell integration, completion specs, AI with your own key (done: Anthropic, OpenAI-compatible and Ollama, review before send, secret scrubbing), encrypted logs (done: per-host recording, viewer, export, retention; sharing through a vault is a hook only) |
+| 6 | v2.x | Terminal | Splits and broadcast, shell integration, completion specs, AI with your own key (shipped in 2.0, replaced in 2.6 by MCP: see below), encrypted logs (done: per-host recording, viewer, export, retention; sharing through a vault is a hook only) |
 | 7 | — | Mobile | Tauri mobile app with the embedded engine. Viability prototype done: engine crates build for Android and iOS (`easyssh-engine`), CI builds an Android debug APK and an iOS simulator app, a touch UI has the host list and a terminal with a key bar. Recommendation: commit, Android first, after one device test; evidence and blockers in [docs/mobile-prototype.md](docs/mobile-prototype.md). Vault on mobile done (compiled in CI, not yet run on a device): Android Keystore and iOS Keychain key stores, biometric unlock bound to the sensor with the passphrase as fallback, saved passwords and keys, lock on background, first-run flow and vault settings. Terminal experience done (Playwright touch tests in CI, not yet run on a device): IME and soft-keyboard handling, full and customisable key bar, touch selection with handles and copy/paste, one- and two-finger scrolling, pinch font size, hardware shortcuts on tablets, background policy with clean close, tmux/screen attach with automatic reconnect, optional Android foreground notification, accessibility pass. The connection registry, SFTP, tunnels and sync live in the engine, and the phone has files, port forwards (local, remote and SOCKS, with the phone's limits shown), jump hosts that use their own saved login, groups and tags and sync sign-in; terminal, files and forwards on a host share one connection that uses the saved login (also compiled in CI, not yet run on a device) |
 
 ## 2.2.x and 2.3.0
@@ -77,10 +77,25 @@ Owner tasks that do not block this work: a hosted sync offer, device tests
 on real phones and machines, store and signing secrets, and checking the
 update feed secrets.
 
+## 2.6: iTerm2-inspired upgrade and MCP
+
+Planned 2026-12-16 at the owner's request: take the best ideas from iTerm2
+(3.4 to 3.7) that the app does not have yet, and replace the built-in AI with
+MCP. One branch and pull request per item.
+
+| Batch | Item | Scope |
+|---|---|---|
+| 1 | AI through MCP | Remove the built-in AI, its settings, provider list and stored API keys. The app hosts an MCP server (Streamable HTTP on 127.0.0.1 with a random token and an Origin check, plus a stdio entry point; protocol 2025-11-25 and 2026-07-28), off by default. The user's own AI client (Claude Desktop, Claude Code, Cursor, VS Code) lists hosts and sessions, reads the screen, opens sessions, runs commands on a separate exec channel, types into a terminal and reads or writes remote files. Every action is read-only, asks each time (default) or is allowed for the session; production hosts always ask; passwords and keys never leave the app and output is scrubbed; a tab driven by a client shows it; an activity log lists every call |
+| 1 | Triggers and alerts | Regex triggers on output (highlight, notify, set tab status, send text), notifications for long commands, OSC 9 and OSC 777 and the bell; tab status dots (running, waiting for input, done, error) |
+| 1 | Images and selection | Inline images (OSC 1337 `imgcat`, sixel), keyboard copy mode with vi keys, smart selection (paths, addresses, URLs, hashes) |
+| 2 | Command marks | Jump between prompts, select or copy one command's output, duration and timestamps, command history and recent folders |
+| 2 | Window and productivity | Global hotkey window, paste history, multi-line composer that can send to a broadcast group, session notes, coloured tab groups |
+| 3 | tmux integration | `tmux -CC` control mode: tmux windows and panes become tabs and splits and reattach after a disconnect |
+
 ## Not doing
 
 Our own hosted-only cloud (the server is always self-hostable and open
 source), storing any secret where a server can read it, Mosh and Telnet,
-CRDT-based sync, telemetry without consent, AI through our own servers.
+CRDT-based sync, telemetry without consent, AI through our own servers or API keys stored in the app (AI clients connect over MCP).
 
 How versions are numbered and shipped: [RELEASING.md](RELEASING.md).
