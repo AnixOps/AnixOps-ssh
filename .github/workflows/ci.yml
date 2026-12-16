@@ -299,7 +299,9 @@ jobs:
       - name: Build easyssh-server image
         if: ${{ !cancelled() }}
         run: |
-          docker build -f crates/easyssh-server/Dockerfile -t easyssh-server:ci . 2>&1 | tee logs/server-image.log
+          set -e
+          docker build --build-arg DOCKER_LIBRARY=public.ecr.aws/docker/library \
+            -f crates/easyssh-server/Dockerfile -t easyssh-server:ci . 2>&1 | tee logs/server-image.log
           docker run --rm easyssh-server:ci --version 2>&1 | tee -a logs/server-image.log
       - name: Container logs
         if: always()
