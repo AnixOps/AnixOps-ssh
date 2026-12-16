@@ -170,6 +170,10 @@ async fn handle<B: Backend>(State(app): State<Arc<App<B>>>, request: Request<Bod
         }
     }
     let Ok(_permit) = app.permits.try_acquire() else {
+        // Read the (bounded) body before answering: closing a connection
+        // with unread bytes makes the kernel send a reset, and some clients
+        // (macOS in particular) then see "connection reset" instead of 429.
+        let _ = axum::body::to_bytes(body, MAX_BODY_BYTES).await;
         return plain(StatusCode::TOO_MANY_REQUESTS, "too many requests at once");
     };
     let bytes = match axum::body::to_bytes(body, MAX_BODY_BYTES).await {
