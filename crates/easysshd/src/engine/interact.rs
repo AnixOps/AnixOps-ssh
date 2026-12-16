@@ -9,7 +9,7 @@
 //! within [`ANSWER_TIMEOUT`], the answer is "cancelled" (and a host key is
 //! rejected).
 
-use crate::askpass::{Hub, Notice};
+use crate::askpass::{Hub, Notice, PromptNotice};
 use async_trait::async_trait;
 use easyssh_engine::prompts::HostKeyPrompts;
 use easyssh_ssh::known_hosts::KnownHostStatus;
@@ -32,12 +32,21 @@ pub struct DaemonInteraction {
     pub hub: Arc<Hub>,
     pub hostkeys: Arc<HostKeyPrompts>,
     pub label: String,
+    pub on_prompt: Option<PromptNotice>,
     /// The saved password of the target host, offered once when the server
     /// asks for exactly that user's password (never for a jump host, and
     /// never again after the server refused it).
     pub saved_password: Option<SavedPassword>,
     /// The "touch your security key" notice while one is shown.
     pub touch: Mutex<Option<Notice>>,
+}
+
+impl DaemonInteraction {
+    fn prompted(&self) {
+        if let Some(notify) = &self.on_prompt {
+            notify();
+        }
+    }
 }
 
 /// A saved password and the prompt it belongs to.
@@ -85,6 +94,7 @@ impl Interaction for DaemonInteraction {
     }
 
     async fn verify_host_key_details(&self, details: &HostKeyDetails) -> Decision {
+        self.prompted();
         self.hostkeys.ask(self.hub.next_id(), details).await
     }
 
@@ -92,6 +102,7 @@ impl Interaction for DaemonInteraction {
         if let Some(saved) = self.saved_password.as_ref().and_then(|s| s.take(prompt)) {
             return Some(saved);
         }
+        self.prompted();
         self.hub
             .prompt(&self.label, prompt, "password", false)
             .await
@@ -111,6 +122,7 @@ impl Interaction for DaemonInteraction {
     ) -> Option<Vec<String>> {
         let mut answers = Vec::with_capacity(prompts.len());
         for (index, prompt) in prompts.iter().enumerate() {
+            self.prompted();
             let mut text = prompt.text.clone();
             if index == 0 {
                 let header: Vec<&str> = [name, instructions]
@@ -131,6 +143,7 @@ impl Interaction for DaemonInteraction {
     }
 
     async fn passphrase(&self, key_path: &Path) -> Option<String> {
+        self.prompted();
         let prompt = format!("Enter passphrase for key '{}'", key_path.display());
         self.hub
             .prompt(&self.label, &prompt, "passphrase", false)
@@ -138,6 +151,7 @@ impl Interaction for DaemonInteraction {
     }
 
     async fn security_key_touch(&self, key: &str) {
+        self.prompted();
         let text = format!("Touch your security key ({key})");
         let notice = self.hub.notice(&self.label, &text, "security_key_touch");
         *lock(&self.touch) = notice;
@@ -149,6 +163,7 @@ impl Interaction for DaemonInteraction {
     }
 
     async fn security_key_pin(&self, key: &str, retries: Option<u32>) -> Option<String> {
+        self.prompted();
         let mut prompt = format!("Enter the PIN of your security key ({key})");
         if let Some(retries) = retries {
             prompt.push_str(&format!(" - {retries} tries left"));
@@ -231,6 +246,7 @@ mod tests {
             hub,
             hostkeys: HostKeyPrompts::new(Arc::new(|_: &str, _: serde_json::Value| 1usize)),
             label: "web".into(),
+            on_prompt: None,
             saved_password: None,
             touch: Mutex::default(),
         });
@@ -244,6 +260,7 @@ mod tests {
             hub: interaction.hub.clone(),
             hostkeys: interaction.hostkeys.clone(),
             label: "web".into(),
+            on_prompt: None,
             saved_password: Some(saved_with(Some("pw"))),
             touch: Mutex::default(),
         };

@@ -4,7 +4,7 @@
 mod file_route;
 
 use crate::agent::validate_agent_socket;
-use crate::askpass::{Hub, Prompt};
+use crate::askpass::{Hub, Prompt, PromptNotice};
 use crate::engine::interact::Broadcast;
 use crate::engine::{self, plan, Engine, KnownHostsPaths};
 use crate::log::Logger;
@@ -1768,7 +1768,9 @@ impl Daemon {
             chosen = Some(resolution.choice);
         }
         let engine = chosen.map(|c| ("openssh", c.reason));
-        let session = self.spawn_pty(&p, agent_sock).await?;
+        let session = self
+            .spawn_pty(&p, agent_sock, self.prompt_notice(conn, req_id))
+            .await?;
         if x11 {
             if let Some(hint) = engine::choice::x11_display_hint(
                 std::env::var("DISPLAY").ok().as_deref(),
@@ -1831,11 +1833,27 @@ impl Daemon {
         })
     }
 
+    /// The question is broadcast to every window, but only its originating
+    /// session.open must stop retrying. The request id exists before both
+    /// the first possible question and the session id.
+    fn prompt_notice(&self, conn: u64, req_id: &str) -> PromptNotice {
+        let clients = Arc::downgrade(&self.clients);
+        let request_id = req_id.to_owned();
+        Arc::new(move || {
+            if let Some(clients) = clients.upgrade() {
+                if let Some(outbox) = lock(&clients).get(&conn) {
+                    outbox.event("session.prompted", json!({"request_id": request_id}));
+                }
+            }
+        })
+    }
+
     /// A session on a PTY: the system `ssh`, or a local shell.
     async fn spawn_pty(
         &self,
         p: &proto::SessionOpenParams,
         agent_sock: Option<PathBuf>,
+        on_prompt: PromptNotice,
     ) -> Result<Arc<TermSession>, Failure> {
         let connection = match p.host_id.as_deref() {
             Some(host_id) => Some(self.resolve_host(host_id)?),
@@ -1872,7 +1890,8 @@ impl Daemon {
                     })?,
                 };
                 let context = uuid::Uuid::new_v4().simple().to_string();
-                self.askpass.bind_process(&context, binding.clone());
+                self.askpass
+                    .bind_with_notice(&context, binding.clone(), Some(on_prompt));
                 let label = connection
                     .as_ref()
                     .map(|c| c.name.clone())
@@ -2008,6 +2027,7 @@ impl Daemon {
                 p.cols,
                 p.rows,
                 self.app_language(),
+                self.prompt_notice(conn, req_id),
             )
             .await;
         let result = match opened {
@@ -2056,7 +2076,7 @@ impl Daemon {
                 self.log
                     .info("the built-in engine refused a host; using OpenSSH");
                 let reason = engine::choice::fallback_reason(&detail);
-                self.spawn_pty(&p, agent_sock)
+                self.spawn_pty(&p, agent_sock, self.prompt_notice(conn, req_id))
                     .await
                     .map(|session| (session, ("openssh", reason)))
             }

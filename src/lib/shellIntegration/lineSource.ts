@@ -107,4 +107,14 @@ export class ShellIntegrationLineSource implements LineSource {
   reset(): void {
     this.typed.reset();
   }
+
+  /** A fresh shell may not report a directory or even run the integration. */
+  resetSession(): void {
+    this.active = false;
+    this.running = false;
+    this.directory = undefined;
+    this.typed.setAlternateScreen(false);
+    this.typed.reset();
+    this.changed();
+  }
 }

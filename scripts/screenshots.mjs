@@ -1,5 +1,6 @@
 // Captures the UI with preview data in light and dark, for review in CI.
 // Usage: node scripts/screenshots.mjs <base-url> <out-dir>
+import { checkReconnect } from "./reconnect-e2e.mjs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { readFile } from "node:fs/promises";
@@ -531,6 +532,8 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PAT
 const errors = [];
 const layout = [];
 let saved = 0;
+
+if (!process.env.ONLY || process.env.ONLY.split(",").includes("reconnect")) await checkReconnect(browser, baseUrl);
 
 async function checkLayout(page, label) {
   for (const problem of await auditLayout(page)) layout.push(`${label}: ${problem}`);

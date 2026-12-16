@@ -26,6 +26,7 @@ use tauri::{ipc::Channel, AppHandle, Manager, State};
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum SessionEvent {
+    Prompted,
     Data {
         data: String,
     },
@@ -109,6 +110,7 @@ fn lock_error<T>(_: T) -> String {
 /// the sink (channel gone, e.g. after a reload) leaves the session running.
 fn sink_for(events: Channel<SessionEvent>) -> SupervisedSink {
     Box::new(move |message| match message {
+        SupervisedMsg::Session(SessionMsg::Prompted) => events.send(SessionEvent::Prompted).is_ok(),
         SupervisedMsg::Session(SessionMsg::Data { data, .. }) => {
             events.send(SessionEvent::Data { data }).is_ok()
         }

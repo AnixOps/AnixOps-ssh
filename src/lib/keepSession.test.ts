@@ -42,20 +42,23 @@ describe("keep session", () => {
     expect(cc).toContain("&& tmux -CC new -A -s anixops ||");
     expect(cc).not.toContain("exec");
     expect(cc.endsWith("\r")).toBe(true);
-    expect(reconnectDivider(new Date(2026, 0, 2, 14, 32), "tmux-cc")).toContain("tmux");
+    expect(reconnectDivider(new Date(2026, 0, 2, 14, 32), "tmux-cc", true)).toContain("tmux");
     setHostKeepSession("hcc", "tmux-cc");
     expect(hostKeepSession("hcc")).toBe("tmux-cc");
   });
 
-  it("writes a dim divider with the local time, and says what happened to the programs", () => {
+  it("only claims what is known about the new connection", () => {
     const at = new Date(2026, 0, 2, 14, 32);
-    const fresh = reconnectDivider(at, "off");
+    const fresh = reconnectDivider(at, "off", true);
     expect(fresh.startsWith("\x1b[2m")).toBe(true);
     expect(fresh).toContain("14:32");
     expect(fresh).not.toContain("{");
     expect(fresh.endsWith("\x1b[0m\r\n")).toBe(true);
-    expect(reconnectDivider(at, "tmux")).toContain("tmux");
-    expect(reconnectDivider(at, "tmux")).not.toBe(fresh);
+    expect(fresh).toContain("new shell");
+    expect(fresh).not.toContain("ended");
+    expect(reconnectDivider(at, "tmux", true)).toContain("trying to attach to tmux");
+    expect(reconnectDivider(at, "screen", true)).toContain("trying to attach to screen");
+    expect(reconnectDivider(at, "tmux", false)).not.toMatch(/Reconnected|tmux|shell/);
   });
 
   it("remembers the choice per host", () => {

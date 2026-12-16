@@ -705,7 +705,7 @@ fn text(seen: &Seen) -> String {
         .iter()
         .filter_map(|m| match m {
             SessionMsg::Data { data, .. } => Some(data.as_str()),
-            SessionMsg::Exit { .. } => None,
+            SessionMsg::Prompted | SessionMsg::Exit { .. } => None,
         })
         .collect()
 }

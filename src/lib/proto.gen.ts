@@ -994,6 +994,15 @@ export interface SessionOutputEvent {
   seq?: number;
 }
 /**
+ * Event `session.prompted`. Only the caller of this session.open must stop automatic retries.
+ *
+ * This interface was referenced by `EasySSHProtocol`'s JSON-Schema
+ * via the `definition` "SessionPromptedEvent".
+ */
+export interface SessionPromptedEvent {
+  request_id: string;
+}
+/**
  * Event `session.exit` payload. `reason` and `signal` are optional: daemons before they were added send only the code.
  *
  * This interface was referenced by `EasySSHProtocol`'s JSON-Schema

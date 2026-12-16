@@ -50,6 +50,40 @@ export function secondsLeft(plan: RetryPlan, now: number): number {
   return Math.max(0, Math.ceil((plan.dueAt - now) / 1000));
 }
 
+/** During a reconnect the first data can beat the open reply. Keep the
+ *  divider before it without calling PTY startup (or its stderr) a login.
+ *  Fall back to a neutral heading on early exit or a very large banner. */
+export function reconnectOutput(heading: (confirmed: boolean) => void, feed: (data: string) => void) {
+  let early = "";
+  let ready = false;
+  function release(confirmed: boolean) {
+    if (ready) return;
+    ready = true;
+    heading(confirmed);
+    if (early) feed(early);
+    early = "";
+  }
+  return {
+    data(data: string) {
+      if (!ready && early.length + data.length <= 64 * 1024) {
+        early += data;
+        return;
+      }
+      release(false);
+      feed(data);
+    },
+    opened(engine: string | null | undefined) {
+      // The built-in engine replies only after authentication and shell
+      // creation. OpenSSH reports process launch and may still ask for login.
+      release(engine === "russh");
+    },
+    ended() {
+      if (early) release(false);
+      ready = true;
+    },
+  };
+}
+
 export type FailureKind = "network" | "auth" | "hostkey" | "vault" | "cancelled" | "other";
 
 /** Sorts the message of a failed connect. Only "network" is worth retrying:

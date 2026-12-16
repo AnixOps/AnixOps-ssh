@@ -20,7 +20,7 @@ pub mod plan;
 /// on the others (`MaxSessions`).
 const MAX_SHARD: u32 = 3;
 
-use crate::askpass::Hub;
+use crate::askpass::{Hub, PromptNotice};
 use easyssh_engine::prompts::HostKeyPrompts;
 use easyssh_ssh::{
     AgentSource, ConnectParams, Error as SshError, MemoryIdentity, Session, ShellHandle,
@@ -220,6 +220,7 @@ impl Engine {
         &self,
         plan: &RusshPlan,
         agent: Option<&PathBuf>,
+        on_prompt: Option<PromptNotice>,
     ) -> Result<Session, SharedError> {
         let mut hops: Vec<ConnectParams> =
             plan.hops.iter().map(|h| self.params(h, agent)).collect();
@@ -251,6 +252,7 @@ impl Engine {
             hub: self.hub.clone(),
             hostkeys: self.hostkeys.clone(),
             label: plan.target.label.clone(),
+            on_prompt,
             saved_password,
             touch: Mutex::default(),
         };
@@ -266,7 +268,7 @@ impl Engine {
         plan: &RusshPlan,
         agent: Option<PathBuf>,
     ) -> Result<Lease, SharedError> {
-        self.lease_shard(plan, agent.as_ref(), 0).await
+        self.lease_shard(plan, agent.as_ref(), 0, None).await
     }
 
     /// A lease on the host's extra connection number `shard` (0 is the
@@ -276,9 +278,12 @@ impl Engine {
         plan: &RusshPlan,
         agent: Option<&PathBuf>,
         shard: u32,
+        on_prompt: Option<PromptNotice>,
     ) -> Result<Lease, SharedError> {
         self.registry
-            .acquire(plan.key.shard(shard), || self.connect(plan, agent))
+            .acquire(plan.key.shard(shard), || {
+                self.connect(plan, agent, on_prompt)
+            })
             .await
     }
 
@@ -304,6 +309,7 @@ impl Engine {
         cols: u16,
         rows: u16,
         language: Option<&str>,
+        on_prompt: PromptNotice,
     ) -> Result<(ShellHandle, Lease), SharedError> {
         let options = ShellOptions {
             term: "xterm-256color".into(),
@@ -315,7 +321,9 @@ impl Engine {
         let mut shard = 0;
         let mut retried_timeout = false;
         loop {
-            let lease = self.lease_shard(plan, agent.as_ref(), shard).await?;
+            let lease = self
+                .lease_shard(plan, agent.as_ref(), shard, Some(on_prompt.clone()))
+                .await?;
             match lease.shell(options.clone()).await {
                 Ok(shell) => return Ok((shell, lease)),
                 Err(SshError::ChannelRefused(_)) if shard < MAX_SHARD => shard += 1,
@@ -339,7 +347,7 @@ impl Engine {
         let mut shard = 0;
         let mut retried_timeout = false;
         loop {
-            let lease = self.lease_shard(plan, None, shard).await?;
+            let lease = self.lease_shard(plan, None, shard, None).await?;
             match lease.sftp().await {
                 Ok(sftp) => return Ok((sftp, lease)),
                 Err(SshError::ChannelRefused(_)) if shard < MAX_SHARD => shard += 1,

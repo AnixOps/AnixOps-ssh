@@ -59,6 +59,8 @@ export interface ShellIntegrationHandle extends TerminalCommands {
   running(): string | null;
   /** Shows or hides the gutter bars and the times. */
   display(next: MarkDisplay): void;
+  /** Discard live shell state while preserving completed command history. */
+  resetSession(): void;
   dispose(): void;
 }
 
@@ -305,6 +307,11 @@ export function attachShellIntegration(
       }
       terminal.scrollToLine(line);
       return true;
+    },
+    resetSession() {
+      source.resetSession();
+      marks.resetSession();
+      changed();
     },
     dispose() {
       handler.dispose();

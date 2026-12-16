@@ -196,6 +196,16 @@ pub struct Prompt {
 /// Delivers a prompt to whoever can answer it; `false` when nobody can.
 pub type Notify = Arc<dyn Fn(Prompt) -> bool + Send + Sync>;
 
+/// Marks only the terminal whose login needed a user decision. File and
+/// tunnel processes have no terminal to mark.
+pub type PromptNotice = Arc<dyn Fn() + Send + Sync>;
+
+#[derive(Clone)]
+struct BoundProcess {
+    binding: Binding,
+    notice: Option<PromptNotice>,
+}
+
 /// Told when a prompt is over (answered, cancelled or timed out), so that
 /// every client that was shown it can close its dialog.
 pub type Resolved = Arc<dyn Fn(u64) + Send + Sync>;
@@ -229,7 +239,7 @@ pub struct Hub {
     pending: Mutex<HashMap<u64, Waiting>>,
     answers: OnceLock<Arc<dyn PromptAnswers>>,
     /// Which saved host each OpenSSH process (askpass context) belongs to.
-    bindings: Mutex<HashMap<String, Binding>>,
+    bindings: Mutex<HashMap<String, BoundProcess>>,
     /// `(context, kind)` pairs already answered from the vault.
     auto_answered: Mutex<HashSet<(String, bool)>>,
     /// Processes whose prompt was cancelled; their later prompts fail at once.
@@ -379,13 +389,22 @@ impl Hub {
     /// Declares that the OpenSSH process using askpass `context` connects to
     /// the host `binding` describes. See the module documentation.
     pub fn bind_process(&self, context: &str, binding: Binding) {
+        self.bind_with_notice(context, binding, None);
+    }
+
+    pub(crate) fn bind_with_notice(
+        &self,
+        context: &str,
+        binding: Binding,
+        notice: Option<PromptNotice>,
+    ) {
         let mut bindings = lock(&self.bindings);
         // Processes that never report their end (file transfers) must not
         // make this grow for ever.
         if bindings.len() >= MAX_BINDINGS {
             bindings.clear();
         }
-        bindings.insert(context.to_owned(), binding);
+        bindings.insert(context.to_owned(), BoundProcess { binding, notice });
     }
 
     /// The process is over.
@@ -463,12 +482,14 @@ impl Hub {
         if lock(&self.cancelled).contains(&request.context) {
             return None;
         }
-        let matched = lock(&self.bindings)
-            .get(&request.context)
-            .cloned()
-            .and_then(|binding| {
-                match_prompt(&binding, &request.prompt).map(|kind| (binding, kind))
-            });
+        let process = lock(&self.bindings).get(&request.context).cloned();
+        let (matched, notice) = match process {
+            Some(BoundProcess { binding, notice }) => (
+                match_prompt(&binding, &request.prompt).map(|kind| (binding, kind)),
+                notice,
+            ),
+            None => (None, None),
+        };
         let mut vault_locked = false;
         if let (Some((binding, kind)), Some(answers)) = (&matched, self.answers.get()) {
             let key = (request.context.clone(), *kind == SecretKind::Password);
@@ -491,6 +512,9 @@ impl Hub {
         }
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (sender, receiver) = oneshot::channel();
+        if let Some(notify) = notice {
+            notify();
+        }
         let rememberable = matched.is_some() && self.answers.get().is_some();
         lock(&self.pending).insert(id, Waiting { sender, matched });
         let prompt = Prompt {
