@@ -26,6 +26,12 @@ export interface TerminalTarget {
   commands?: TerminalCommands;
   /** Enters copy mode (a keyboard cursor over the buffer), or leaves it. */
   toggleCopyMode(): void;
+  /** Types `tmux -CC` into the shell (tmux control mode); false when it cannot start here. */
+  startTmux?(): boolean;
+  /** Whether this terminal is a gateway in tmux control mode now. */
+  tmuxActive?(): boolean;
+  /** Leaves tmux control mode; the session stays on the host. */
+  detachTmux?(): void;
   /** Ends the tab's session (closing the tab); unmounting alone only detaches. */
   close(): void;
 }

@@ -1,6 +1,7 @@
 import type { SessionEvent, SessionHandle } from "./backend";
 import { previewSnapshot } from "./preview";
 import { formatTarget, parseAdhocId } from "./quickConnect";
+import { FakeTmux } from "./tmux/fakeServer";
 
 const ESC = "\x1b";
 const CRLF = "\r\n";
@@ -94,10 +95,34 @@ export function previewSession(
     }
     return `/${out.join("/")}`;
   };
+  /** `tmux -CC` typed here: a stand-in tmux server speaks control mode until it detaches. */
+  let tmux: FakeTmux | null = null;
+  let tmuxInput = "";
+  // The real transport is asynchronous; so is this one, in order.
+  const later = (data: string) => void window.setTimeout(() => emit(data), 0);
+  const tmuxWrite = (data: string) => {
+    tmuxInput += data;
+    for (let at = tmuxInput.indexOf("\n"); at >= 0 && tmux; at = tmuxInput.indexOf("\n")) {
+      const text = tmuxInput.slice(0, at);
+      tmuxInput = tmuxInput.slice(at + 1);
+      tmux.receive(text);
+      if (!tmux.attached) {
+        tmux = null;
+        tmuxInput = "";
+        later(startPrompt());
+      }
+    }
+  };
+
   const run = (command: string) => {
     const ran = integrated && command !== "";
     // The shell tells the app which line it is about to run.
     const started = ran ? osc(`C;${encodeURIComponent(command)}`) : "";
+    if (/tmux -CC/.test(command)) {
+      tmux = new FakeTmux({ out: later, sessionName: /-s (\S+)/.exec(command)?.[1] ?? "anixops" });
+      tmux.start();
+      return;
+    }
     // Pseudo-commands that stand in for a remote program, to preview triggers and the tab status:
     // `osc <number> <text>` sends that escape sequence, `bell` rings, `build` prints lines the sample rules colour.
     const [word, number, ...rest] = command.split(" ");
@@ -158,6 +183,7 @@ export function previewSession(
     engine: hostId ? (hostId === "1" ? "russh" : "openssh") : null,
     engineReason: hostId ? "preview data" : null,
     write(data) {
+      if (tmux) return tmuxWrite(data);
       for (const char of data) {
         if (char === "\r") {
           emit(CRLF);

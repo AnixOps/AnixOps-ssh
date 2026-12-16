@@ -578,9 +578,10 @@ export function HostEditor({
                 <Select aria-label={t.keepSession} value={keep} onChange={(event) => setKeep(event.target.value as KeepSession)}>
                   <option value="off">{t.keepSessionOff}</option>
                   <option value="tmux">tmux</option>
+                  <option value="tmux-cc">{t.keepSessionTmuxCc}</option>
                   <option value="screen">screen</option>
                 </Select>
-                <span className="mt-1 block text-callout text-label-3">{t.keepSessionHint}</span>
+                <span className="mt-1 block text-callout text-label-3">{keep === "tmux-cc" ? t.keepSessionCcHint : t.keepSessionHint}</span>
               </Field>
             )}
             <Field label={t.logsHost} hint={t.logsHostHint}>

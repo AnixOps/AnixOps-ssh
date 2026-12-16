@@ -90,6 +90,9 @@ import { appShortcut, inTerminal, type AppShortcut } from "@/lib/shortcuts";
 import { focusTerminal, terminalFor } from "@/lib/terminals";
 import type { BridgeDeps } from "@/lib/mcpBridge";
 import { onOpenInFilesRequested, onQuickConnectRequested } from "@/lib/terminalActions";
+import { activeWindowKeys, desiredTabs, syncTmuxTabs, type DesiredTab } from "@/lib/tmux/tabs";
+import { parseTmuxKey } from "@/lib/tmux/ids";
+import { tmuxGatewayFor, useTmuxStates } from "@/lib/tmux/registry";
 import { cn } from "@/lib/utils";
 
 let nextTab = 1;
@@ -466,11 +469,13 @@ export function App() {
   const persistRef = useRef<() => void>(() => {});
   persistRef.current = () => {
     if (!ready) return;
+    // tmux windows are rebuilt from tmux itself; only real sessions are saved.
+    const own = tabs.filter((tab) => !tab.tmux);
     saveLayout({
       version: 1,
       ...(tabGroups.groups.length > 0 ? { groups: tabGroups.groups } : {}),
-      active: Math.max(0, tabs.findIndex((tab) => tab.key === activeKey)),
-      tabs: tabs.map((tab) => {
+      active: Math.max(0, own.findIndex((tab) => tab.key === activeKey)),
+      tabs: own.map((tab) => {
         const order = leaves(tab.panes.tree);
         return {
           hostId: tab.hostId,
@@ -513,6 +518,8 @@ export function App() {
         terminalFor(pane)?.close();
         sessionIds.current.delete(pane);
       }
+      // A tmux window leaves when tmux says it is gone (kill-pane was sent above).
+      if (closing?.tmux) return;
       const index = tabs.findIndex((tab) => tab.key === key);
       const next = tabs.filter((tab) => tab.key !== key);
       setTabs(next);
@@ -532,7 +539,7 @@ export function App() {
           sessionIds.current.delete(pane);
         }
       }
-      setTabs(tabs.filter((tab) => !closing.has(tab.key)));
+      setTabs(tabs.filter((tab) => !closing.has(tab.key) || tab.tmux));
       if (activeKey === null || closing.has(activeKey)) setActiveKey(keep);
     },
     [tabs, activeKey],
@@ -618,9 +625,54 @@ export function App() {
     return () => setNotificationClickHandler(null);
   }, [updatePanes]);
 
+  // tmux control mode: the windows tmux reports become tabs, and follow it.
+  const tmuxStates = useTmuxStates();
+  useEffect(() => {
+    const desired = desiredTabs(tmuxStates);
+    setTabs((current) => {
+      const make = (want: DesiredTab): Tab => {
+        const gatewayTab = current.find((tab) => leaves(tab.panes.tree).includes(want.tmux.gateway));
+        const tab = newTab(want.hostId, want.title, gatewayTab?.color ?? null, {
+          tree: want.tree,
+          focused: want.focused,
+          maximised: want.zoomed ? want.focused : null,
+        });
+        tab.key = want.key;
+        tab.tmux = want.tmux;
+        tab.monitorOpen = false;
+        return tab;
+      };
+      const result = syncTmuxTabs(current, desired, make);
+      return result.changed ? result.tabs : current;
+    });
+  }, [tmuxStates]);
+  // The window tmux brings to the front is the tab in front, unless the user is elsewhere.
+  const shownWindow = useRef<Record<string, string>>({});
+  useEffect(() => {
+    const active = activeWindowKeys(tmuxStates);
+    for (const gateway of Object.keys(shownWindow.current)) if (!(gateway in active)) delete shownWindow.current[gateway];
+    for (const [gateway, key] of Object.entries(active)) {
+      if (shownWindow.current[gateway] === key) continue;
+      if (!tabs.some((tab) => tab.key === key)) continue;
+      shownWindow.current[gateway] = key;
+      const here = tabs.find((tab) => tab.key === activeKey);
+      if (!here || here.tmux?.gateway === gateway || leaves(here.panes.tree).includes(gateway)) setActiveKey(key);
+    }
+  }, [tmuxStates, tabs, activeKey]);
+  // The other way round: a tab brought to the front brings its window to the front in tmux.
+  useEffect(() => {
+    const ref = activeKey ? parseTmuxKey(activeKey) : null;
+    if (ref?.id.startsWith("@")) tmuxGatewayFor(ref.gateway)?.driver?.selectWindow(ref.id);
+  }, [activeKey]);
+
   const splitActive = useCallback(
     (axis: Axis) => {
-      if (activeKey) updatePanes(activeKey, (state) => splitFocused(state, axis, newPaneId(), `split-${nextPane++}`));
+      const tab = tabsRef.current.find((candidate) => candidate.key === activeKey);
+      if (tab?.tmux) {
+        // tmux makes the pane and tells us the layout.
+        const focused = parseTmuxKey(tab.panes.focused);
+        if (focused) tmuxGatewayFor(tab.tmux.gateway)?.driver?.splitPane(focused.id, axis);
+      } else if (activeKey) updatePanes(activeKey, (state) => splitFocused(state, axis, newPaneId(), `split-${nextPane++}`));
     },
     [activeKey, updatePanes],
   );
@@ -632,6 +684,8 @@ export function App() {
       if (leaves(tab.panes.tree).length < 2) return dropTab(key);
       terminalFor(paneId)?.close();
       sessionIds.current.delete(paneId);
+      // A tmux pane goes when tmux reports the new layout.
+      if (tab.tmux) return;
       setTabs((current) =>
         current.map((candidate) => {
           if (candidate.key !== key) return candidate;
@@ -951,6 +1005,11 @@ export function App() {
               onMove={tabGroups.move}
               onRename={renameTab}
               onNew={openLocal}
+              onNewTmuxWindow={
+                activeTab?.tmux
+                  ? () => tmuxGatewayFor(activeTab.tmux!.gateway)?.driver?.newWindow()
+                  : undefined
+              }
               serialHosts={serialHosts(snapshot.hosts)}
               onOpenHost={openHost}
               onNewSerial={startSerialHost}
@@ -1025,10 +1084,20 @@ export function App() {
                   restored={tab.restored}
                   active={tab.key === activeKey}
                   broadcast={broadcast}
-                  onFocus={(paneId) => updatePanes(tab.key, (state) => focusPane(state, paneId))}
-                  onResize={(splitId, ratio) =>
-                    updatePanes(tab.key, (state) => ({ ...state, tree: resizeSplit(state.tree, splitId, ratio) }))
-                  }
+                  onFocus={(paneId) => {
+                    if (tab.tmux && paneId !== tab.panes.focused) {
+                      const ref = parseTmuxKey(paneId);
+                      if (ref) tmuxGatewayFor(ref.gateway)?.driver?.selectPane(ref.id);
+                    }
+                    updatePanes(tab.key, (state) => focusPane(state, paneId));
+                  }}
+                  onResize={(splitId, ratio) => {
+                    const split = tab.tmux?.splits.find((candidate) => candidate.id === splitId);
+                    if (tab.tmux && split) {
+                      // tmux owns the layout: ask for the size, the new layout comes back.
+                      tmuxGatewayFor(tab.tmux.gateway)?.driver?.resizePane(split.target, split.axis, ratio * split.total - 0.5);
+                    } else updatePanes(tab.key, (state) => ({ ...state, tree: resizeSplit(state.tree, splitId, ratio) }));
+                  }}
                   onClosePane={(paneId) => closePane(tab.key, paneId)}
                   onToggleMaximise={() => updatePanes(tab.key, toggleMaximise)}
                   onStatus={updateStatus}

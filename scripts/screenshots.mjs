@@ -63,6 +63,11 @@ const scenes = [
   { name: "inline-image", query: "", size: { width: 860, height: 520 }, open: ["prod-web-01"], type: ["imgcat logo.png"], wait: 800, imageLayer: true },
   { name: "copy-mode", query: "", size: { width: 860, height: 520 }, open: ["prod-web-01"], type: ["cat notes.txt"], press: ["Control+Shift+X", "k", "k", "k", "k", "k", "V"], copyPill: true },
   { name: "menu-smart", query: "", size: { width: 860, height: 520 }, open: ["prod-web-01"], type: ["cat notes.txt"], rightClickToken: "/etc/nginx/nginx.conf" },
+  // tmux control mode (`tmux -CC` typed in a host's terminal): the window becomes a tab, a split makes a second tmux pane,
+  // and the gateway terminal collapses to a status bar. The preview's stand-in tmux answers.
+  { name: "tmux-window", query: "", size: { width: 860, height: 520 }, open: ["prod-web-01"], type: ["tmux -CC"], wait: 1500, tmuxTabs: 2 },
+  { name: "tmux-panes", query: "", size: { width: 860, height: 520 }, open: ["prod-web-01"], type: ["tmux -CC"], wait: 800, tmuxTabs: 2, tmuxSplit: true, type2: ["ls"] },
+  { name: "tmux-gateway", query: "", size: { width: 860, height: 520 }, open: ["prod-web-01"], type: ["tmux -CC"], wait: 1500, tab: "prod-web-01", tmuxTabs: 2 },
   // The app's own right-click menus (never the web view's), at the narrowest window.
   { name: "menu-terminal", query: "", size: { width: 860, height: 520 }, open: ["prod-web-01"], type: ["ls"], rightClick: { css: ".xterm-screen", at: { x: 0.95, y: 0.7 } } },
   { name: "menu-tab", query: "", size: { width: 860, height: 520 }, open: ["prod-db", "staging-api"], rightClick: { role: "tab", name: "prod-db" } },
@@ -403,6 +408,19 @@ async function playScene(context, scene, { en = false } = {}) {
     await page.keyboard.type(command);
     await page.keyboard.press("Enter");
   }
+  // After tmux took over, the focused pane (a tmux pane) is what typing reaches.
+  if (scene.tmuxTabs) await page.waitForFunction((n) => document.querySelectorAll("[role=tab]").length >= n, scene.tmuxTabs);
+  if (scene.tmuxSplit) {
+    await page.waitForTimeout(700);
+    await page.keyboard.press("Control+Shift+D");
+    await page.waitForFunction(() => document.querySelectorAll(".xterm-screen").length >= 2);
+    await page.waitForTimeout(500);
+  }
+  for (const command of scene.type2 ?? []) {
+    await page.keyboard.type(command);
+    await page.keyboard.press("Enter");
+  }
+  if (scene.tab) await page.getByRole("tab", { name: new RegExp(scene.tab) }).first().click();
   // The terminal parses output a frame later; copy mode starts at the cursor once it is there.
   if (scene.press) await page.waitForTimeout(400);
   for (const chord of scene.press ?? []) {

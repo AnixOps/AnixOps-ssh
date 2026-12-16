@@ -36,6 +36,17 @@ describe("keep session", () => {
     expect(attachCommand("screen", "anixops-2")).toContain("exec screen -dRR anixops-2");
   });
 
+  it("enters tmux control mode without exec, so the shell is still there after a detach", () => {
+    const cc = attachCommand("tmux-cc", "anixops");
+    expect(cc).toContain("command -v tmux");
+    expect(cc).toContain("&& tmux -CC new -A -s anixops ||");
+    expect(cc).not.toContain("exec");
+    expect(cc.endsWith("\r")).toBe(true);
+    expect(reconnectDivider(new Date(2026, 0, 2, 14, 32), "tmux-cc")).toContain("tmux");
+    setHostKeepSession("hcc", "tmux-cc");
+    expect(hostKeepSession("hcc")).toBe("tmux-cc");
+  });
+
   it("writes a dim divider with the local time, and says what happened to the programs", () => {
     const at = new Date(2026, 0, 2, 14, 32);
     const fresh = reconnectDivider(at, "off");

@@ -1,4 +1,4 @@
-import { Activity, Bell, Cable, ChevronDown, Columns2, FolderOpen, LoaderCircle, Minimize2, NotebookPen, Plus, Radio, Rows2, SquareTerminal, Unplug, X } from "lucide-react";
+import { Activity, Bell, Cable, ChevronDown, Columns2, FolderOpen, LayoutPanelLeft, LoaderCircle, Minimize2, NotebookPen, Plus, Radio, Rows2, SquareTerminal, Unplug, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ContextMenu, Menu, type MenuEntry } from "@/components/ui/menu";
@@ -20,6 +20,7 @@ import { selectTabs, stripItems, type TabGroup } from "@/lib/tabGroups";
 import { strongest, type TabActivity } from "@/lib/tabStatus";
 import { terminalFor } from "@/lib/terminals";
 import { hostColor, type Host, type HostEnvironment } from "@/lib/backend";
+import type { TmuxTabInfo } from "@/lib/tmux/tabs";
 import { cn } from "@/lib/utils";
 
 /** The drag data type of a tab being reordered. */
@@ -27,6 +28,8 @@ const TAB_DRAG = "application/x-anixops-tab";
 
 export interface Tab {
   key: string;
+  /** Set on a tab that shows a tmux window (control mode); its panes are tmux's. */
+  tmux?: TmuxTabInfo;
   /** null for a local shell. */
   hostId: string | null;
   title: string;
@@ -81,7 +84,10 @@ export function TabBar({
   onUngroup,
   onCloseGroup,
   onNotes,
+  onNewTmuxWindow,
 }: {
+  /** Set while the active tab is a tmux window: the new-tab menu offers a new window there. */
+  onNewTmuxWindow?: () => void;
   tabs: Tab[];
   activeKey: string | null;
   onSelect: (key: string) => void;
@@ -456,7 +462,7 @@ export function TabBar({
           )}
         />
       )}
-      <NewTabMenu serialHosts={serialHosts} onNew={onNew} onOpenHost={onOpenHost} onNewSerial={onNewSerial} />
+      <NewTabMenu serialHosts={serialHosts} onNew={onNew} onOpenHost={onOpenHost} onNewSerial={onNewSerial} onNewTmuxWindow={onNewTmuxWindow} />
       {activeTab && (
         <div className="ml-auto flex items-center gap-0.5">
           <Tooltip label={`${t.splitRight} (${shortcutHint("split-right")})`}>
@@ -544,13 +550,18 @@ function NewTabMenu({
   onNew,
   onOpenHost,
   onNewSerial,
+  onNewTmuxWindow,
 }: {
+  onNewTmuxWindow?: () => void;
   serialHosts: Host[];
   onNew: () => void;
   onOpenHost: (host: Host) => void;
   onNewSerial: () => void;
 }) {
   const items: MenuEntry[] = [
+    ...(onNewTmuxWindow
+      ? [{ key: "tmux-window", label: t.tmuxNewWindow, icon: <LayoutPanelLeft />, onSelect: onNewTmuxWindow } as MenuEntry]
+      : []),
     { key: "local", label: t.newTab, icon: <SquareTerminal />, shortcut: shortcutHint("new-local"), onSelect: onNew },
     ...(serialHosts.length > 0 ? (["separator"] as MenuEntry[]) : []),
     ...serialHosts.map((host): MenuEntry => ({ key: host.id, label: host.name, icon: <Cable />, onSelect: () => onOpenHost(host) })),
@@ -564,6 +575,7 @@ function NewTabMenu({
  *  engine runs it (with the reason when it is not the built-in one). */
 function tabTooltip(tab: Tab): string {
   const lines = [tab.status.remoteTitle ? `${tab.title} — ${tab.status.remoteTitle}` : tab.title];
+  if (tab.tmux) lines.unshift(t.tmuxWindow);
   const engine = tab.hostId !== null && tab.status.state === "connected" ? tab.status.engine : null;
   if (engine) {
     const name = engine.engine === "russh" ? t.engineBuiltin : t.engineOpenssh;
@@ -596,6 +608,9 @@ function TabIcon({ tab }: { tab: Tab }) {
   if (tab.status.state === "exited") {
     const label = tab.status.error ? failureText(tab.status.error).title : exitTitle(tab.status);
     return <Unplug className={cn(icon, "text-label-3")} strokeWidth={1.5} aria-label={label} />;
+  }
+  if (tab.tmux) {
+    return <LayoutPanelLeft className={cn(icon, "text-(--accent)")} strokeWidth={1.5} aria-label={t.tmuxWindow} />;
   }
   if (tab.hostId === null) {
     return <SquareTerminal className={cn(icon, "text-label-2")} strokeWidth={1.5} aria-label={t.connected} />;
