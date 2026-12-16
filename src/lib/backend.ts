@@ -673,7 +673,15 @@ export async function transferVerify(hostId: string, local: string, remote: stri
       }
     );
   }
-  return invoke<VerifyResult>("transfer_verify", { hostId, local, remote });
+  // The daemon reply uses snake_case, unlike the transfer event.
+  const result = await invoke<VerifyResult & { remote_sha256?: string; local_sha256?: string }>(
+    "transfer_verify", { hostId, local, remote },
+  );
+  return {
+    ...result,
+    remoteSha256: result.remoteSha256 ?? result.remote_sha256,
+    localSha256: result.localSha256 ?? result.local_sha256,
+  };
 }
 
 export async function cancelTransfer(id: string): Promise<void> {
@@ -688,10 +696,17 @@ export async function pickUploads(): Promise<string[]> {
   return Array.isArray(picked) ? picked : [picked];
 }
 
-/** Where the local copy of `remote` for editing goes; its folder is emptied. */
-export async function editPrepare(hostId: string, remote: string): Promise<string> {
-  if (!isTauri) return `/tmp/anixops-edit/${remote.split("/").filter(Boolean).pop() ?? "file"}`;
-  return invoke<string>("edit_prepare", { hostId, remote });
+export async function editRecoveries(hostId: string): Promise<string[]> {
+  return isTauri ? invoke("edit_recoveries", { hostId }) : [];
+}
+
+/** Reserve a draft; an interrupted save is recovered without downloading over it. */
+export async function editPrepare(hostId: string, remote: string): Promise<{ token: string; local: string; recovered: boolean }> {
+  if (!isTauri) {
+    const local = "/tmp/anixops-edit/" + (remote.split("/").filter(Boolean).pop() ?? "file");
+    return { token: crypto.randomUUID(), local, recovered: false };
+  }
+  return invoke("edit_prepare", { hostId, remote });
 }
 
 /** Opens the copy with the editor from Settings, or the system's default application. */
@@ -699,22 +714,30 @@ export async function editOpen(local: string): Promise<void> {
   if (isTauri) await invoke("edit_open", { local });
 }
 
-/** Reports saves of `local`; the returned function stops listening (the watch itself ends with `editStop`). */
-export async function editWatch(key: string, local: string, onSaved: () => void): Promise<() => void> {
-  if (!isTauri) return () => {};
-  const stop = await listen<string>("edit-saved", (event) => event.payload === key && onSaved());
+/** A completed download moves from staging to the working copy here. */
+export async function editWatch(token: string, local: string, onSaved: () => void): Promise<{ local: string; stop: () => void }> {
+  if (!isTauri) return { local, stop: () => {} };
+  const stop = await listen<string>("edit-saved", (event) => event.payload === token && onSaved());
   try {
-    await invoke("edit_watch", { key, local });
+    return { local: await invoke<string>("edit_watch", { token }), stop };
   } catch (reason) {
     stop();
     throw reason;
   }
-  return stop;
 }
 
-/** Stops watching and deletes the copy. */
-export async function editStop(key: string, local: string): Promise<void> {
-  if (isTauri) await invoke("edit_stop", { key, local });
+export async function editSnapshot(token: string, local: string): Promise<{ local: string; baseline: string | null }> {
+  if (!isTauri) return { local, baseline: null };
+  return invoke("edit_snapshot", { token });
+}
+
+export async function editFinish(token: string, success: boolean): Promise<boolean> {
+  return isTauri ? invoke("edit_finish", { token, success }) : false;
+}
+
+/** Stop watching. Changed and unconfirmed copies survive unless explicitly discarded. */
+export async function editStop(token: string, discard = false): Promise<void> {
+  if (isTauri) await invoke("edit_stop", { token, discard });
 }
 
 export async function revealLocal(path: string): Promise<void> {
