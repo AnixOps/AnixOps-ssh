@@ -544,9 +544,10 @@ async function playScene(context, scene, { en = false } = {}) {
     const { css, role, name: target, at } = scene.rightClick;
     const element = css ? page.locator(css).last() : page.getByRole(role, target ? { name: new RegExp(target) } : undefined).first();
     // `at`: where in the target, as fractions of its box (near an edge, to see the menu stay on screen).
-    const box = await element.boundingBox();
-    const { x, y } = at ?? { x: 0.5, y: 0.5 };
-    await page.mouse.click(box.x + box.width * x, box.y + box.height * y, { button: "right" });
+    // Let Playwright check the target is stable and no popup intercepts the click.
+    const box = at && (await element.boundingBox());
+    const position = at && { x: box.width * at.x, y: box.height * at.y };
+    await element.click({ button: "right", position });
     await page.getByRole("menu").waitFor();
   } else await page.mouse.move(0, 0);
   await page.waitForTimeout(500);
@@ -651,6 +652,16 @@ for (const colorScheme of ["light", "dark"]) {
     if (scene.wait) await page.waitForTimeout(scene.wait);
     if (scene.pressCtrl) await page.getByRole("button", { name: /^Ctrl/ }).click();
     for (const name of scene.taps ?? []) await page.getByRole("button", { name: new RegExp(name) }).first().click();
+    // Wait for the modal to reach its final scale. networkidle does not wait
+    // for the change-key prompt or its opening animation.
+    if (scene.name === "mobile-hostkey") {
+      await page.waitForFunction(() => {
+        const panel = document.querySelector('[aria-labelledby="hostkey-title"]');
+        if (!panel || !panel.getClientRects().length) return false;
+        const transform = getComputedStyle(panel).transform;
+        return transform === "none" || new DOMMatrixReadOnly(transform).isIdentity;
+      }, null, { timeout: 10000 });
+    }
     // Every touch control is at least 44 x 44 px (layout.md); report any that is not.
     const small = await page.evaluate(() =>
       [...document.querySelectorAll("button, input")]

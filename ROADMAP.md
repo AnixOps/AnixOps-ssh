@@ -45,7 +45,16 @@ addresses are never collected. Built: `easyssh-telemetry` (Sentry envelope to
 a self-hosted GlitchTip, scrubber, consent, Privacy settings); see
 [docs/telemetry.md](docs/telemetry.md).
 
-## Next
+## Next · workspace reliability
+
+Keep russh as the default and system OpenSSH as the desktop compatibility
+path. Isolate prompts by connection attempt, route file actions by pane and
+preserve unsent edits. Share structured SFTP operations and transfer outcomes
+where the system transport supports them. Keep compatibility paths for other
+platforms. See [module boundaries](docs/module-boundaries.md) for ownership
+and CI policy.
+
+## Historical implementation phases
 
 Each phase ends with a release and `main` stays releasable. Old code is
 replaced piece by piece, and every switch must pass the end-to-end suite
