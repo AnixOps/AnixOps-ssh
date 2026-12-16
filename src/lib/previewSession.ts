@@ -39,9 +39,18 @@ export function previewSession(
   const host = entry?.name ?? (adhoc ? formatTarget({ ...adhoc, user: null, port: 22 }) : "local");
   const serial = entry?.fields.serial;
   const user = adhoc?.user ?? (hostId ? "deploy" : "you");
-  const prompt = serial
-    ? `${host}> `
-    : `${color("1;32", `${user}@${host}`)}:${color("1;34", "~")}$ `;
+  // With `?integration=1` (or a host that has the shell integration on) the
+  // fake shell reports prompts, commands, exit codes and its folder the way
+  // shell-integration/easyssh.bash does, so marks and the toolbelt have data.
+  const integrated = !serial && (new URLSearchParams(window.location.search).has("integration") || Boolean(entry?.fields.shellIntegration));
+  const home = `/home/${user}`;
+  let dir = home;
+  const promptAt = () =>
+    serial ? `${host}> ` : `${color("1;32", `${user}@${host}`)}:${color("1;34", integrated && dir !== home ? dir : "~")}$ `;
+  const osc = (body: string) => `${ESC}]6973;${body}\x07`;
+  /** What the shell prints before each prompt: the folder, then where the prompt starts and ends. */
+  const startPrompt = () =>
+    integrated ? osc(`P;${encodeURIComponent(dir).replace(/%2F/g, "/")}`) + osc("A") + promptAt() + osc("B") : promptAt();
   let line = "";
   let closed = false;
   const emit = (data: string) => {
@@ -69,10 +78,23 @@ export function previewSession(
       ]
     : [];
   window.setTimeout(() => {
-    emit(banner.map((text) => text + CRLF).join("") + prompt);
-    if (attach) emit(color("2", `[${attach}: anixops]`) + CRLF + prompt);
+    emit((integrated ? osc("R;bash") : "") + banner.map((text) => text + CRLF).join("") + startPrompt());
+    if (attach) emit(color("2", `[${attach}: anixops]`) + CRLF + startPrompt());
   }, 120);
 
+  /** The end of a command: its exit status, then the next prompt. */
+  const finish = (code: number, ran: boolean) => (integrated && ran ? osc(`D;${code}`) : "") + startPrompt();
+  const cdTarget = (argument: string) => {
+    // What the toolbelt types: cd -- '/path' (a quote inside is written '\'').
+    const word = argument.replace(/^--\s+/, "").replace(/^'(.*)'$/, "$1").replace(/'\\''/g, "'");
+    const parts = (word.startsWith("/") ? word : word === "" || word === "~" ? home : `${dir}/${word}`).split("/");
+    const out: string[] = [];
+    for (const part of parts) {
+      if (part === "..") out.pop();
+      else if (part && part !== ".") out.push(part);
+    }
+    return `/${out.join("/")}`;
+  };
   /** `tmux -CC` typed here: a stand-in tmux server speaks control mode until it detaches. */
   let tmux: FakeTmux | null = null;
   let tmuxInput = "";
@@ -87,12 +109,15 @@ export function previewSession(
       if (!tmux.attached) {
         tmux = null;
         tmuxInput = "";
-        later(prompt);
+        later(startPrompt());
       }
     }
   };
 
   const run = (command: string) => {
+    const ran = integrated && command !== "";
+    // The shell tells the app which line it is about to run.
+    const started = ran ? osc(`C;${encodeURIComponent(command)}`) : "";
     if (/tmux -CC/.test(command)) {
       tmux = new FakeTmux({ out: later, sessionName: /-s (\S+)/.exec(command)?.[1] ?? "anixops" });
       tmux.start();
@@ -102,16 +127,21 @@ export function previewSession(
     // `osc <number> <text>` sends that escape sequence, `bell` rings, `build` prints lines the sample rules colour.
     const [word, number, ...rest] = command.split(" ");
     if (word === "osc" && /^\d+$/.test(number ?? "")) {
-      emit(`${ESC}]${number};${rest.join(" ")}\x07`);
-      emit(prompt);
+      emit(started + `${ESC}]${number};${rest.join(" ")}\x07` + finish(0, ran));
       return;
     }
     if (command === "bell") {
-      emit("\x07" + prompt);
+      emit(started + "\x07" + finish(0, ran));
       return;
     }
     if (command === "build") {
-      emit(["Compiling app v1.2.0", "error[E0432]: unresolved import `config`", "warning: unused variable `retries`", "build failed"].join(CRLF) + CRLF + prompt);
+      emit(started + ["Compiling app v1.2.0", "error[E0432]: unresolved import `config`", "warning: unused variable `retries`", "build failed"].join(CRLF) + CRLF + finish(1, ran));
+      return;
+    }
+    // `make` takes a moment and fails, so a mark shows a duration and an exit code.
+    if (command === "make") {
+      emit(started + "cc -O2 -c main.c" + CRLF);
+      window.setTimeout(() => emit(`main.c:42: ${color("1;31", "error")}: 'retries' undeclared${CRLF}make: *** [main.o] Error 1${CRLF}` + finish(2, ran)), 1200);
       return;
     }
     if (command === "exit") {
@@ -120,13 +150,15 @@ export function previewSession(
       onEvent({ kind: "exit", code: 0, reason: "exit" });
       return;
     }
+    let out = started;
+    let code = 0;
     if (command === "ls") {
       const entries = [color("1;34", "app"), color("1;34", "logs"), "deploy.sh", color("32", "start.sh"), "README.md"];
-      emit(entries.join("  ") + CRLF);
+      out += entries.join("  ") + CRLF;
     } else if (command.startsWith("imgcat ")) {
-      emit(imgcatSequence(command.slice(7).trim() || "logo.png", PREVIEW_PNG) + CRLF);
+      out += imgcatSequence(command.slice(7).trim() || "logo.png", PREVIEW_PNG) + CRLF;
     } else if (command === "cat notes.txt") {
-      emit(PREVIEW_NOTES.join(CRLF) + CRLF);
+      out += PREVIEW_NOTES.join(CRLF) + CRLF;
     } else if (command === "df -h") {
       const rows = [
         "Filesystem      Size  Used Avail Use% Mounted on",
@@ -134,11 +166,16 @@ export function previewSession(
         "tmpfs           3.9G     0  3.9G   0% /dev/shm",
         "/dev/vdb1       200G  141G   60G  71% /data",
       ];
-      emit(rows.join(CRLF) + CRLF);
+      out += rows.join(CRLF) + CRLF;
+    } else if (word === "cd" && integrated) {
+      dir = cdTarget(command.slice(2).trim());
+    } else if (command === "false") {
+      code = 1;
     } else if (command) {
-      emit(`${command.split(" ")[0]}: command not found${CRLF}`);
+      out += `${command.split(" ")[0]}: command not found${CRLF}`;
+      code = 127;
     }
-    emit(prompt);
+    emit(out + finish(code, ran));
   };
 
   return {
@@ -172,7 +209,7 @@ export function previewSession(
       window.setTimeout(() => {
         if (closed) return;
         onEvent({ kind: "resumed" });
-        emit(color("2", `[${attach}: anixops]`) + CRLF + prompt);
+        emit(color("2", `[${attach}: anixops]`) + CRLF + startPrompt());
       }, 200);
     },
     detach() {

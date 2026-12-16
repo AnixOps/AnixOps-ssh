@@ -63,6 +63,12 @@ pub struct Settings {
     /// Show inline images (iTerm2 imgcat, sixel) in the terminal.
     #[serde(default = "yes")]
     terminal_inline_images: bool,
+    /// A bar at each prompt that shows how its command ended (needs shell integration).
+    #[serde(default = "yes")]
+    terminal_command_marks: bool,
+    /// Each command's start time at the right edge of its prompt line.
+    #[serde(default)]
+    terminal_timestamps: bool,
     /// The editor command for "Open in editor"; empty means the system default.
     #[serde(default)]
     editor_command: String,
@@ -79,6 +85,12 @@ pub struct Settings {
     /// double-click or Enter connects, as in Termius and FinalShell).
     #[serde(default)]
     hosts_single_click: bool,
+    /// The hotkey window: a system-wide shortcut that shows or hides the app.
+    #[serde(default)]
+    hotkey_window_enabled: bool,
+    /// Its accelerator (`Ctrl+Backquote`, `Alt+Space`); empty until chosen.
+    #[serde(default)]
+    hotkey_window_shortcut: String,
 }
 
 /// A double-click on a file: open it in the editor (FinalShell, MobaXterm,
@@ -172,6 +184,24 @@ struct HostsBehaviour {
 
 const HOSTS_BEHAVIOUR: &str = "hosts_behaviour";
 
+/// The hotkey window (a system-wide shortcut that shows or hides the app).
+/// Under its own key, so settings written by older versions stay valid.
+#[derive(Serialize, Deserialize, Debug, Default, PartialEq)]
+#[serde(default)]
+struct HotkeyBehaviour {
+    enabled: bool,
+    shortcut: String,
+}
+
+const HOTKEY_BEHAVIOUR: &str = "hotkey_window";
+
+fn hotkey_behaviour() -> HotkeyBehaviour {
+    open_store()
+        .ok()
+        .and_then(|store| store.get_setting_as(HOTKEY_BEHAVIOUR).ok().flatten())
+        .unwrap_or_default()
+}
+
 fn hosts_behaviour() -> HostsBehaviour {
     open_store()
         .ok()
@@ -200,6 +230,8 @@ struct TerminalBehaviour {
     mouse_reporting: bool,
     auto_reconnect: bool,
     inline_images: bool,
+    command_marks: bool,
+    timestamps: bool,
 }
 
 impl Default for TerminalBehaviour {
@@ -220,6 +252,8 @@ impl Default for TerminalBehaviour {
             mouse_reporting: true,
             auto_reconnect: true,
             inline_images: true,
+            command_marks: true,
+            timestamps: false,
         }
     }
 }
@@ -238,6 +272,7 @@ pub fn settings_get() -> Result<Settings, String> {
     let config = load_config()?;
     let behaviour = terminal_behaviour();
     let files = files_behaviour();
+    let hotkey = hotkey_behaviour();
     Ok(Settings {
         theme: config.theme,
         locale: config.locale,
@@ -261,11 +296,15 @@ pub fn settings_get() -> Result<Settings, String> {
         terminal_mouse_reporting: behaviour.mouse_reporting,
         terminal_auto_reconnect: behaviour.auto_reconnect,
         terminal_inline_images: behaviour.inline_images,
+        terminal_command_marks: behaviour.command_marks,
+        terminal_timestamps: behaviour.timestamps,
         editor_command: files.editor_command,
         follow_terminal_folder: files.follow_terminal_folder,
         files_double_click: files.double_click,
         files_verify_transfers: files.verify_transfers,
         hosts_single_click: hosts_behaviour().single_click,
+        hotkey_window_enabled: hotkey.enabled,
+        hotkey_window_shortcut: hotkey.shortcut,
     })
 }
 
@@ -282,6 +321,9 @@ pub fn settings_save(settings: Settings) -> Result<(), String> {
     }
     if settings.terminal_font_family.len() > 200 {
         return Err("the font family is too long".to_owned());
+    }
+    if settings.hotkey_window_shortcut.len() > 64 {
+        return Err("the hotkey window shortcut is too long".to_owned());
     }
     // Only these settings are written, so a host saved by the daemon in the
     // meantime is not touched.
@@ -319,6 +361,8 @@ pub fn settings_save(settings: Settings) -> Result<(), String> {
         mouse_reporting: settings.terminal_mouse_reporting,
         auto_reconnect: settings.terminal_auto_reconnect,
         inline_images: settings.terminal_inline_images,
+        command_marks: settings.terminal_command_marks,
+        timestamps: settings.terminal_timestamps,
     };
     if behaviour != terminal_behaviour() {
         store
@@ -342,6 +386,15 @@ pub fn settings_save(settings: Settings) -> Result<(), String> {
     if hosts != hosts_behaviour() {
         store
             .set_setting_as(HOSTS_BEHAVIOUR, &hosts)
+            .map_err(stored)?;
+    }
+    let hotkey = HotkeyBehaviour {
+        enabled: settings.hotkey_window_enabled,
+        shortcut: settings.hotkey_window_shortcut.trim().to_owned(),
+    };
+    if hotkey != hotkey_behaviour() {
+        store
+            .set_setting_as(HOTKEY_BEHAVIOUR, &hotkey)
             .map_err(stored)?;
     }
     let mut telemetry = load_config()?.telemetry;
@@ -470,6 +523,12 @@ mod tests {
         assert!(empty.warn_multiline_paste && empty.osc52 && !empty.copy_on_select);
         assert!(empty.auto_reconnect);
         assert!(empty.inline_images);
+        // Command marks are on and timestamps off for settings saved before they existed.
+        assert!(empty.command_marks);
+        assert!(!empty.timestamps);
+        let stamps: TerminalBehaviour =
+            serde_json::from_str(r#"{"command_marks":false,"timestamps":true}"#).unwrap();
+        assert!(!stamps.command_marks && stamps.timestamps);
         // Windows Terminal's Ctrl+C / Ctrl+V: on by default on Windows only.
         assert_eq!(empty.ctrl_copy_paste, cfg!(windows));
         let partial: TerminalBehaviour =

@@ -35,6 +35,8 @@ OpenSSH 服务器、真实的会话守护进程和内置 SSH 引擎、应用自�
 | 复制粘贴 | `ctrl-c-copies-selection` | Windows Terminal：有选中时 Ctrl+C 复制，没有时是 ^C | ❌ Ctrl+C 一律发 ^C，选中的文字复制不了 | 🔧 新设置"Ctrl+C 复制、Ctrl+V 粘贴"，Windows 默认开、Linux 默认关、macOS 不显示 |
 | 复制粘贴 | `ctrl-v-pastes` | Windows Terminal：Ctrl+V 粘贴 | ❌ Ctrl+V 发 ^V | 🔧 同上 |
 | 复制粘贴 | `multiline-paste` | shell 开括号粘贴时多行不执行，否则先确认 | ✅ | ✅ |
+| 复制粘贴 | `paste-history` | 粘贴历史（iTerm2 Paste History）：最近粘贴或复制的文字，搜索后再次粘贴 | ❌ 没有 | 🔧 Ctrl+Shift+Y（⌘⇧Y）；最近 30 条，只在内存里（设置里可选保存在本机），密码提示处和超过 64 KiB 的不记录；多行仍先确认 |
+| 复制粘贴 | `composer` | 命令编辑器（iTerm2 Composer）：多行输入，整段发送 | ❌ 没有 | 🔧 Ctrl+Shift+M（⌘⇧M）；Ctrl/⌘+Enter 发送（括号粘贴整段，否则逐行），Shift+Enter 换行，↑ 调历史；广播开启时发到所有窗格并先确认 |
 | 复制粘贴 | `osc52` | tmux/vim 用 OSC 52 写本机剪贴板 | ✅ | ✅ |
 | 复制粘贴 | `right-click-menu` | 右键是应用菜单，不是浏览器菜单 | ✅（#109） | ✅ 复制、粘贴、全选、查找、清屏 |
 | 选择 | `triple-click-line` | 三击选整行 | ✅ | ✅ |
@@ -76,6 +78,11 @@ OpenSSH 服务器、真实的会话守护进程和内置 SSH 引擎、应用自�
 | 通知 | `osc-notification-rate-limit` | 服务器刷屏发通知时有上限 | ❌ 没有 | 🔧 每个标签页 10 秒最多 3 条，全局 10 秒最多 6 条 |
 | 通知 | `alert-on-next-mark` | iTerm2 的 Alert on next mark：标签页菜单"命令结束时提醒我"，下一条命令结束时发通知（需要 Shell 集成） | ❌ 没有 | 🔧 一次性；另有"命令运行超过 N 秒、结束时标签页不在前台"的通知（默认 10 秒，可关） |
 | 标签页 | `status-osc6973` | iTerm2 3.7 的会话状态：标签页上的状态点（运行中、等待输入、已完成、出错），程序可以用 `OSC 6973;status=…` 设置 | ❌ 没有 | 🔧 形状、颜色、提示文字和无障碍名称都带状态；键入或回到标签页后清除已完成/出错/等待 |
+| 命令标记 | `marks-error-and-tooltip` | iTerm2 Shell Integration marks：每个提示符一条标记，失败的醒目，悬停看命令和退出码 | ❌ 没有 | 🔧 提示符左边的细条（成功灰、运行中蓝、失败红），悬停显示命令、退出码、用时、完成时间；最多保留 1000 条命令，滚出缓冲区的随之释放；设置 → 终端可关；新增，等 CI 的 e2e 实测 |
+| 命令标记 | `marks-jump-and-copy-output` | 跳到上一个/下一个提示符（iTerm2 ⌘↑/⌘↓），选中或复制上一条命令的输出 | ❌ 没有 | 🔧 Ctrl+Shift+PageUp/PageDown（macOS ⌘↑/⌘↓）；命令面板“复制/选中上一条命令的输出”“复制上一条命令”；新增，等 CI 的 e2e 实测 |
+| 命令标记 | `marks-context-menu-output` | 在一条命令的输出上右键复制这一条的输出 | ❌ 没有 | 🔧 右键菜单“复制此命令的输出”“选中此命令的输出”“复制命令”，只在命令的提示符或输出上出现；新增，等 CI 的 e2e 实测 |
+| 命令标记 | `toolbelt-history` | iTerm2 Toolbelt 的命令历史 | ❌ 没有 | 🔧 工具带（Ctrl+Shift+J，⌘⇧J；标签页右键菜单、命令面板）：最新在上，带退出状态和用时，可筛选、点击跳到那条命令、复制命令或输出；“输入到终端”不回车，“再次运行”必须确认（生产主机用红色确认）；没有 Shell 集成时说明并提供开启；新增，等 CI 的 e2e 实测 |
+| 命令标记 | `toolbelt-dirs-and-type` | iTerm2 Toolbelt 的最近目录 | ❌ 没有 | 🔧 本次会话和此主机最近的目录（每台主机本机保存最近 50 个，最多 200 台主机，可清除），点击输入 `cd -- '路径'` 但不回车；命令运行中不输入；新增，等 CI 的 e2e 实测 |
 | 触发器 | `trigger-status-and-notify` | iTerm2 Triggers：终端某一行匹配规则就高亮、发通知、设标签页状态、响铃或自动回复 | ❌ 没有 | 🔧 设置 → 触发器与提醒；规则只看已解码的文本行（每行最多 4 KiB，最多 64 条，通知/回复/响铃每条每秒一次） |
 | 触发器 | `trigger-never-answers-password` | 自动回复不能回答密码、口令、PIN、验证码提示（iTerm2 的"发送文字"没有这层保护） | ❌ 没有 | 🔧 会匹配这类提示的规则无法保存；运行时遇到这类行也不发送 |
 

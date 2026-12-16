@@ -47,6 +47,8 @@ easysshd = { path = "../crates/easysshd" }
 portable-pty = "0.9"
 tauri-plugin-deep-link = "2"
 tauri-plugin-dialog = "2"
+# The hotkey window (Settings → General): one system-wide shortcut.
+tauri-plugin-global-shortcut = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-opener = "2"
 # `deep-link`: a second launch with an anixops-ssh:// link hands it to the

@@ -19,6 +19,7 @@ export type AppShortcut =
   | "new-local"
   | "close-tab"
   | "toggle-files"
+  | "toggle-toolbelt"
   | "find"
   | "copy"
   | "paste"
@@ -34,6 +35,9 @@ export type AppShortcut =
   | "next-prompt"
   | "clear-terminal"
   | "copy-mode"
+  | "paste-history"
+  | "composer"
+  | "session-notes"
   | "shortcut-list"
   | "settings"
   | "go-hosts"
@@ -55,6 +59,7 @@ const letters: Record<string, AppShortcut> = {
   t: "new-local",
   w: "close-tab",
   e: "toggle-files",
+  j: "toggle-toolbelt",
   f: "find",
   c: "copy",
   v: "paste",
@@ -83,6 +88,16 @@ export interface KeyInput {
   metaKey: boolean;
 }
 
+/** Paste history, the composer and session notes: Ctrl+Shift+Y / M / L, ⌘⇧Y / M / L on macOS. */
+function productivityShortcut(input: KeyInput): AppShortcut | null {
+  if (!input.shiftKey) return null;
+  const letter = input.key.toLowerCase();
+  if (letter === "y" || input.code === "KeyY") return "paste-history";
+  if (letter === "m" || input.code === "KeyM") return "composer";
+  if (letter === "l" || input.code === "KeyL") return "session-notes";
+  return null;
+}
+
 /** The terminal commands: Ctrl+Shift+key on Windows and Linux, Cmd+key on macOS.
  *
  *  Windows and Linux: Ctrl+Shift+key; "split down" is Ctrl+Shift+O (K22 rules out Ctrl+Alt).
@@ -106,12 +121,16 @@ export function resolveShortcut(input: KeyInput, mac: boolean): AppShortcut | nu
       return null;
     }
     if (altKey) return null;
+    const tools = productivityShortcut(input);
+    if (tools) return tools;
     // iTerm2's Copy Mode key: ⌘⇧C (plain ⌘C stays the native copy).
     if (letter === "c") return shiftKey ? "copy-mode" : null;
     // Plain ⌘K is the terminal's (clear) or the palette's; resolveGlobalShortcut decides.
     if (letter === "k" && !shiftKey) return null;
     if (isD) return shiftKey ? "split-down" : "split-right";
     if (letter === "b") return shiftKey ? "toggle-broadcast" : null;
+    // The toolbelt: ⌘⇧J (plain ⌘J is left alone).
+    if (letter === "j") return shiftKey ? "toggle-toolbelt" : null;
     if (input.key === "Enter") return shiftKey ? "toggle-maximise" : null;
     const shortcut = letters[letter] ?? null;
     // The native Cmd+C / Cmd+V already copy and paste in the terminal.
@@ -119,6 +138,8 @@ export function resolveShortcut(input: KeyInput, mac: boolean): AppShortcut | nu
   }
   if (!input.ctrlKey || !shiftKey || input.metaKey) return null;
   if (altKey) return null; // K22: Ctrl+Alt is AltGr on many layouts
+  const tools = productivityShortcut(input);
+  if (tools) return tools;
   if (isD) return "split-right";
   if (letter === "o" || input.code === "KeyO") return "split-down";
   if (arrows[input.key]) return arrows[input.key];

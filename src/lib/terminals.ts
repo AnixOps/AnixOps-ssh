@@ -1,3 +1,5 @@
+import type { TerminalCommands } from "./shellIntegration/attach";
+
 /** Open terminals by tab key, so other panels can paste into them. */
 export interface TerminalTarget {
   /** Pastes text (bracketed when the shell asks for it); `run` presses Enter after. */
@@ -8,6 +10,10 @@ export interface TerminalTarget {
   readText(maxLines: number): string;
   /** Pastes text without running it or taking focus. */
   paste(text: string): void;
+  /** Pastes as a person would (Ctrl+Shift+V): the multi-line confirmation applies, and it is recorded in the paste history. */
+  pasteChecked?(text: string): void;
+  /** The program in the pane turned on bracketed paste: a pasted newline does not run anything. */
+  bracketedPaste?(): boolean;
   connected(): boolean;
   /** Gives the terminal the keyboard focus. */
   focus(): void;
@@ -16,6 +22,8 @@ export interface TerminalTarget {
   /** What closing would interrupt: the running command (shell integration),
    *  "" for a full-screen program, null when the shell is idle or unknown. */
   busy(): string | null;
+  /** The commands the shell reported (marks, history, folders); see the toolbelt. */
+  commands?: TerminalCommands;
   /** Enters copy mode (a keyboard cursor over the buffer), or leaves it. */
   toggleCopyMode(): void;
   /** Types `tmux -CC` into the shell (tmux control mode); false when it cannot start here. */

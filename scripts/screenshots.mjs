@@ -9,6 +9,38 @@ import { auditLayout } from "./layout-audit.mjs";
 const [baseUrl = "http://localhost:4173", outDir = "screenshots"] = process.argv.slice(2);
 await mkdir(outDir, { recursive: true });
 
+// Productivity scenes (paste history, composer, notes, tab groups, the hotkey setting) drive the page with `act(page, { name })`.
+const pasteInto = (page, text) =>
+  page.evaluate((value) => {
+    const data = new DataTransfer();
+    data.setData("text", value);
+    document.querySelector(".xterm-helper-textarea").dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  }, text);
+/** Selects tabs by Ctrl+click, right-clicks the last one and groups them under `title`. */
+async function groupTabs(page, { name }, tabs, title, { color } = {}) {
+  await page.getByRole("tab", { name: new RegExp(tabs[0]) }).click();
+  for (const tab of tabs.slice(1)) await page.getByRole("tab", { name: new RegExp(tab) }).click({ modifiers: ["Control"] });
+  await page.getByRole("tab", { name: new RegExp(tabs.at(-1)) }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: name("添加到新分组") }).click();
+  if (color !== undefined) await page.getByRole("radio").nth(color).click();
+  await page.getByRole("textbox", { name: name("分组名称") }).fill(title);
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(200);
+}
+const manyTabs = async (page, count) => {
+  for (let i = 0; i < count; i++) {
+    await page.keyboard.press("Control+Shift+T");
+    await page.waitForTimeout(150);
+  }
+};
+const groupedTabs = async (page, helpers, front, locals = 4) => {
+  await manyTabs(page, locals);
+  await groupTabs(page, helpers, ["prod-db", "staging-api"], "Prod", { color: 6 });
+  await groupTabs(page, helpers, ["prod-web-01", "home-nas"], "Dev");
+  await (front ? page.getByRole("tab", { name: new RegExp(front) }) : page.getByRole("tab").last()).click();
+  await page.waitForTimeout(300);
+};
+
 const scenes = [
   { name: "home", query: "" },
   { name: "terminal", query: "", open: ["prod-db", "staging-api", "prod-web-01"], type: ["ls"] },
@@ -39,6 +71,15 @@ const scenes = [
   // The app's own right-click menus (never the web view's), at the narrowest window.
   { name: "menu-terminal", query: "", size: { width: 860, height: 520 }, open: ["prod-web-01"], type: ["ls"], rightClick: { css: ".xterm-screen", at: { x: 0.95, y: 0.7 } } },
   { name: "menu-tab", query: "", size: { width: 860, height: 520 }, open: ["prod-db", "staging-api"], rightClick: { role: "tab", name: "prod-db" } },
+  // Command marks, timestamps and the toolbelt. `integration=1` makes the preview's shell report prompts,
+  // exit codes and folders like the integration script; `make` takes a moment and fails.
+  { name: "marks", query: "integration=1", open: ["prod-web-01"], type: ["ls", "cd /srv/app", "nosuch", "df -h", "make"], wait: 1700 },
+  { name: "marks-timestamps", query: "integration=1", open: ["prod-web-01"], type: ["ls", "cd /srv/app", "nosuch", "df -h", "make"], wait: 1700, palette: { zh: "显示时间戳", en: "Show timestamps" } },
+  { name: "toolbelt-history", query: "integration=1", open: ["prod-web-01"], type: ["ls", "cd /srv/app", "nosuch", "df -h", "make"], wait: 1700, toolbelt: "history" },
+  { name: "toolbelt-dirs", query: "integration=1", open: ["prod-web-01"], type: ["ls", "cd /srv/app", "cd /var/log", "cd ..", "cd /etc/nginx"], wait: 600, toolbelt: "dirs" },
+  { name: "toolbelt-sidebar", query: "integration=1", open: ["prod-web-01"], type: ["ls", "nosuch", "make"], wait: 1700, toolbelt: "history", sidebar: true },
+  { name: "toolbelt-setup", query: "", open: ["prod-web-01"], type: ["ls"], toolbelt: "history" },
+  { name: "menu-command", query: "integration=1", open: ["prod-web-01"], type: ["df -h"], rightClickToken: "/dev/vda1" },
   { name: "broadcast-production", query: "", size: { width: 860, height: 520 }, open: ["staging-api", "prod-db"], keys: "Control+Shift+B" },
   { name: "menu-host", query: "", size: { width: 860, height: 520 }, rightClick: { role: "button", name: "prod-web-01" } },
   { name: "menu-field", query: "lang=en", size: { width: 860, height: 520 }, search: "prod", rightClick: { role: "textbox" } },
@@ -89,6 +130,110 @@ const scenes = [
   { name: "settings-update-installing", query: "update=installing", nav: "设置", waitText: "正在下载" },
   { name: "settings-update-package", query: "update=package", nav: "设置", waitText: "打开下载页" },
   { name: "settings-update-off", query: "update=off", nav: "设置", waitText: "此版本没有配置更新验证密钥", waitTextEn: "This build has no update" },
+  // Productivity: the hotkey setting (with a refused shortcut), paste history, the composer (and with broadcast on),
+  // session notes, and tab groups open and folded with many tabs, all at the narrowest window too.
+  {
+    name: "settings-hotkey",
+    query: "",
+    size: { width: 860, height: 520 },
+    nav: "设置",
+    act: async (page, { name }) => {
+      await page.getByRole("switch", { name: name("热键窗口") }).click();
+      await page.locator("[data-hotkey-value]").scrollIntoViewIfNeeded();
+    },
+  },
+  {
+    name: "settings-hotkey-refused",
+    query: "",
+    size: { width: 860, height: 520 },
+    nav: "设置",
+    act: async (page, { name }) => {
+      await page.getByRole("switch", { name: name("热键窗口") }).click();
+      await page.getByRole("button", { name: name("录制"), exact: true }).click();
+      await page.keyboard.press("Control+Alt+K");
+      await page.locator("[data-hotkey-error]").scrollIntoViewIfNeeded();
+    },
+  },
+  {
+    name: "paste-history",
+    query: "",
+    size: { width: 860, height: 520 },
+    open: ["home-nas"],
+    act: async (page) => {
+      await pasteInto(page, "journalctl -u nginx --since '10 min ago' | tail -n 50");
+      await pasteInto(page, "kubectl get pods -n prod -o wide");
+      await pasteInto(page, "systemctl restart nginx\nsystemctl status nginx");
+      await page.keyboard.press("Escape");
+      await pasteInto(page, "tar czf backup-$(date +%F).tar.gz /srv/data");
+      await page.keyboard.press("Control+Shift+Y");
+      await page.getByRole("listbox").getByRole("option").first().waitFor();
+    },
+  },
+  {
+    name: "composer",
+    query: "",
+    size: { width: 860, height: 520 },
+    open: ["home-nas"],
+    act: async (page, { name }) => {
+      await page.keyboard.press("Control+Shift+M");
+      await page.getByRole("textbox", { name: name("命令编辑器") }).fill("cd /srv/app\ngit pull --ff-only\nsystemctl restart app");
+    },
+  },
+  {
+    name: "composer-broadcast",
+    query: "",
+    size: { width: 860, height: 520 },
+    open: ["home-nas"],
+    panes: ["Control+Shift+D", "Control+Shift+B"],
+    act: async (page, { name }) => {
+      await page.keyboard.press("Control+Shift+M");
+      await page.getByRole("textbox", { name: name("命令编辑器") }).fill("uptime\ndf -h /");
+    },
+  },
+  {
+    name: "session-notes",
+    query: "",
+    size: { width: 860, height: 520 },
+    open: ["home-nas"],
+    type: ["ls"],
+    act: async (page, { name }) => {
+      await page.keyboard.press("Control+Shift+L");
+      await page.getByRole("textbox", { name: name("会话笔记") }).fill("# home-nas\n- 备份窗口 02:00-03:30，别重启\n- 跳板机: bastion-eu\n- 磁盘 /dev/sdb 换过一次");
+    },
+  },
+  {
+    name: "tab-groups",
+    query: "",
+    size: { width: 860, height: 520 },
+    open: ["prod-db", "staging-api", "prod-web-01", "home-nas"],
+    openType: { "prod-db": "osc 6973 status=waiting", "staging-api": "osc 6973 status=running" },
+    act: (page, helpers) => groupedTabs(page, helpers, "prod-web-01"),
+  },
+  {
+    name: "tab-groups-collapsed",
+    query: "",
+    size: { width: 860, height: 520 },
+    open: ["prod-db", "staging-api", "prod-web-01", "home-nas"],
+    openType: { "prod-db": "osc 6973 status=waiting", "staging-api": "osc 6973 status=running" },
+    act: async (page, helpers) => {
+      await groupedTabs(page, helpers, undefined, 2);
+      // Fold both groups: each chip shows how many tabs it holds, and the most urgent status among them.
+      await page.locator("[data-group]").first().click();
+      await page.locator("[data-group]").last().click();
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    name: "tab-group-editor",
+    query: "",
+    size: { width: 860, height: 520 },
+    open: ["prod-db", "staging-api", "home-nas"],
+    act: async (page, helpers) => {
+      await groupTabs(page, helpers, ["prod-db", "staging-api"], "Prod", { color: 2 });
+      await page.locator("[data-group]").first().click({ button: "right" });
+      await page.getByRole("dialog").waitFor();
+    },
+  },
   { name: "no-ssh", query: "ssh=missing" },
   { name: "sync-setup", query: "", nav: "设置", section: "sync", click: "开始设置" },
   { name: "snippets", query: "", open: ["prod-web-01"], nav: "命令片段", run: "磁盘用量", runEn: "磁盘用量" },
@@ -280,6 +425,23 @@ async function playScene(context, scene, { en = false } = {}) {
   }
   // The monitor samples every 3 s; its charts need a few points.
   if (scene.wait) await page.waitForTimeout(scene.wait);
+  if (scene.palette) {
+    await page.keyboard.press("Control+Shift+K");
+    await page.keyboard.type(en ? scene.palette.en : scene.palette.zh);
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(300);
+  }
+  // The sidebar back beside the terminal (a session hides it), then the toolbelt.
+  if (scene.sidebar) {
+    await page.keyboard.press("Control+Shift+S");
+    await page.waitForTimeout(400);
+  }
+  if (scene.toolbelt) {
+    await page.keyboard.press("Control+Shift+J");
+    await page.locator("[data-toolbelt]").waitFor();
+    if (scene.toolbelt === "dirs") await page.getByRole("radio", { name: name("最近目录") }).click();
+    await page.waitForTimeout(300);
+  }
   if (scene.search) await page.getByRole("textbox").first().fill(scene.search);
   if (scene.nav) await page.getByRole("button", { name: name(scene.nav) }).click();
   if (scene.section) await page.locator(`[data-settings-nav="${scene.section}"]`).click();
@@ -303,6 +465,7 @@ async function playScene(context, scene, { en = false } = {}) {
   if (scene.waitText) await page.getByText(scene.query.includes("lang=en") || !en ? scene.waitText : (scene.waitTextEn ?? new RegExp(englishName(scene.waitText)))).first().waitFor();
   if (scene.click) await page.getByRole("button", { name: name(scene.click), exact: true }).first().click();
   if (scene.scrollEnd) await page.evaluate(() => document.querySelectorAll("aside .overflow-y-auto, [data-settings-page]").forEach((element) => (element.scrollTop = element.scrollHeight)));
+  if (scene.act) await scene.act(page, { name, en });
   if (scene.rightClickToken) {
     await page.waitForTimeout(400);
     // The terminal's own buffer says where the text is: cells are two columns for CJK.
