@@ -1,25 +1,11 @@
 /** Editing a remote file in a local editor: the decisions, free of the UI. */
-import type { RemoteFile } from "@/lib/backend";
+import type { RemoteFile, VerifyResult } from "@/lib/backend";
 
 /** Larger files are not opened for editing (the same limit as the backend's). */
 export const MAX_EDIT_BYTES = 20 * 1024 * 1024;
 
 /** Quiet time after the last follow-the-terminal folder change before the pane moves. */
 export const FOLLOW_DEBOUNCE_MS = 300;
-
-/** What is known of the remote file: enough to notice that someone else changed it. */
-export interface RemoteStamp {
-  size: number;
-  modified: string;
-}
-
-export const stampOf = (entry: Pick<RemoteFile, "size" | "modified">): RemoteStamp => ({
-  size: entry.size,
-  modified: entry.modified,
-});
-
-/** One watch per remote file on a host. */
-export const editKey = (hostId: string, remote: string) => `${hostId}\u0000${remote}`;
 
 export type EditCheck = "ok" | "not-file" | "too-large" | "binary";
 
@@ -51,12 +37,22 @@ export function checkEditable(entry: Pick<RemoteFile, "kind" | "size"> & { name?
 /** What `edit_open` answers for a copy whose content is binary. */
 export const BINARY_CONTENT = "binary file";
 
-export type EditConflict = "same" | "changed" | "gone";
+export type EditConflict = "same" | "changed" | "gone" | "unknown" | "synced";
 
-/** Compares the remote file now with what it was when the copy was downloaded. */
-export function editConflict(base: RemoteStamp, current: RemoteStamp | null): EditConflict {
-  if (!current) return "gone";
-  return current.size === base.size && current.modified === base.modified ? "same" : "changed";
+/** A formatted timestamp and byte count do not identify a revision. The
+ *  current remote bytes must match the download or the last successful save.
+ *  A server that cannot hash and a recovered draft both require confirmation. */
+export function editConflict(baseline: string | null, check: VerifyResult | null): EditConflict {
+  if (!check) return "gone";
+  if (check.status === "match" && check.files === 1 && !check.unverified) return "synced";
+  if (check.status !== "mismatch" || !baseline || !check.remoteSha256) return "unknown";
+  return check.remoteSha256 === baseline ? "same" : "changed";
+}
+
+/** Keep failures, partial downloads, and unresolved verification in view. */
+export function clearableTransfer(item: { state: string; verifying?: boolean; verify?: VerifyResult; verifyError?: string }): boolean {
+  return item.state === "done" && !item.verifying && !item.verifyError &&
+    (!item.verify || (item.verify.status === "match" && !item.verify.unverified));
 }
 
 export interface EditingFile {
@@ -68,7 +64,9 @@ export interface EditingFile {
   name: string;
   /** The local copy. */
   local: string;
-  base: RemoteStamp;
+  size: number;
+  /** A recovered, failed or declined save is still waiting for the user. */
+  pending: boolean;
   /** The copy is being downloaded or uploaded. */
   busy: "download" | "upload" | null;
 }

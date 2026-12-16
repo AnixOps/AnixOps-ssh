@@ -179,9 +179,12 @@ fn desktop_run() {
             files::transfer_discard,
             files::transfer_verify,
             files::transfer_cancel,
+            edit::edit_recoveries,
             edit::edit_prepare,
             edit::edit_open,
             edit::edit_watch,
+            edit::edit_snapshot,
+            edit::edit_finish,
             edit::edit_stop,
             terminal_transfer::terminal_file_open_read,
             terminal_transfer::terminal_file_read,
@@ -238,7 +241,7 @@ fn desktop_run() {
             }
             webview_chrome::lock_down(app);
             daemon::start(app.handle());
-            edit::clean_all(app.handle());
+            edit::clean_staging(app.handle());
             telemetry::start_background();
             update::start_background(app.handle().clone());
             mcp::start_background(app.handle());

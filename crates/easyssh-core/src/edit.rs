@@ -7,6 +7,8 @@
 //! (which names the remote file after the local one) puts the file back where
 //! it came from.
 
+pub mod draft;
+
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use sha2::{Digest, Sha256};
 use std::path::{Component, Path, PathBuf};
@@ -141,7 +143,7 @@ pub fn watch(
         .parent()
         .ok_or_else(|| notify::Error::generic("the file to watch has no folder"))?;
     let name = file.file_name().map(|name| name.to_owned());
-    let (sender, receiver) = mpsc::channel::<()>();
+    let (sender, receiver) = mpsc::sync_channel::<()>(1);
     let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
         if let Ok(event) = event {
             if event
@@ -149,7 +151,7 @@ pub fn watch(
                 .iter()
                 .any(|path| path.file_name().map(|n| n.to_owned()) == name)
             {
-                let _ = sender.send(());
+                let _ = sender.try_send(());
             }
         }
     })?;

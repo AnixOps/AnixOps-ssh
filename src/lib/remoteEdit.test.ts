@@ -1,22 +1,33 @@
 import { describe, expect, it } from "vitest";
-import { checkEditable, editConflict, editKey, isBinaryName, isEditableName, MAX_EDIT_BYTES, stampOf } from "./remoteEdit";
+import { checkEditable, editConflict, clearableTransfer, isBinaryName, isEditableName, MAX_EDIT_BYTES } from "./remoteEdit";
 import { followTarget, clearTerminalCwd, onTerminalCwd, publishTerminalCwd, terminalCwd } from "./terminalCwd";
 
-const base = { size: 120, modified: "Oct 14 09:30" };
-
 describe("editConflict", () => {
-  it("is the same when size and time match", () => {
-    expect(editConflict(base, { ...base })).toBe("same");
+  it("detects different bytes of equal length in the same displayed minute", () => {
+    expect(editConflict("old", { status: "mismatch", files: 0, remoteSha256: "new" })).toBe("changed");
+    expect(editConflict("old", { status: "mismatch", files: 0, remoteSha256: "old" })).toBe("same");
   });
-  it("sees a change in either", () => {
-    expect(editConflict(base, { size: 121, modified: base.modified })).toBe("changed");
-    expect(editConflict(base, { size: 120, modified: "Oct 14 09:31" })).toBe("changed");
+  it("requires confirmation for recovered, unavailable and incomplete evidence", () => {
+    expect(editConflict(null, { status: "mismatch", files: 0, remoteSha256: "new" })).toBe("unknown");
+    expect(editConflict("old", { status: "mismatch", files: 0 })).toBe("unknown");
+    expect(editConflict("old", { status: "unavailable", files: 0 })).toBe("unknown");
+    expect(editConflict("old", { status: "match", files: 0, unverified: 1 })).toBe("unknown");
+    expect(editConflict("old", null)).toBe("gone");
   });
-  it("sees a file that is gone", () => {
-    expect(editConflict(base, null)).toBe("gone");
+  it("does not overwrite identical bytes after a retry", () => {
+    expect(editConflict(null, { status: "match", files: 1 })).toBe("synced");
   });
-  it("takes the stamp from a listing entry", () => {
-    expect(stampOf({ size: 1, modified: "x" })).toEqual({ size: 1, modified: "x" });
+});
+
+describe("clearableTransfer", () => {
+  it("clears only successful transfers", () => {
+    expect(clearableTransfer({ state: "done" })).toBe(true);
+    expect(clearableTransfer({ state: "done", verify: { status: "match", files: 1 } })).toBe(true);
+    for (const state of ["failed", "cancelled", "running", "queued"]) expect(clearableTransfer({ state })).toBe(false);
+    expect(clearableTransfer({ state: "done", verifying: true })).toBe(false);
+    expect(clearableTransfer({ state: "done", verifyError: "offline" })).toBe(false);
+    expect(clearableTransfer({ state: "done", verify: { status: "mismatch", files: 0 } })).toBe(false);
+    expect(clearableTransfer({ state: "done", verify: { status: "unavailable", files: 0 } })).toBe(false);
   });
 });
 
@@ -43,10 +54,6 @@ describe("checkEditable", () => {
     expect(isEditableName("a:b")).toBe(false);
     expect(isEditableName("..")).toBe(false);
     expect(isEditableName("a\\b")).toBe(false);
-  });
-  it("keys one watch per host and path", () => {
-    expect(editKey("h1", "/a")).not.toBe(editKey("h2", "/a"));
-    expect(editKey("h1", "/a")).not.toBe(editKey("h1", "/b"));
   });
 });
 

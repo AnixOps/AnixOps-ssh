@@ -38,8 +38,11 @@ import { Tooltip } from "@/components/ui/tooltip";
 import {
   cancelTransfer,
   copyText,
+  editFinish,
   editOpen,
   editPrepare,
+  editRecoveries,
+  editSnapshot,
   editStop,
   editWatch,
   enableShellIntegration,
@@ -81,13 +84,11 @@ import {
   BINARY_CONTENT,
   checkEditable,
   editConflict,
-  editKey,
+  clearableTransfer,
   FOLLOW_DEBOUNCE_MS,
   isBinaryName,
   isEditableName,
-  stampOf,
   type EditingFile,
-  type RemoteStamp,
 } from "@/lib/remoteEdit";
 import { onSettings, settings, updateSettings } from "@/lib/settings";
 import {
@@ -171,7 +172,17 @@ export function FilesPane({
   /** Files opened in an editor, and what stops listening for their saves. */
   const [edits, setEdits] = useState<EditingFile[]>([]);
   const editsRef = useRef<EditingFile[]>([]);
-  editsRef.current = edits;
+  const editGeneration = useRef(0);
+  const [copies, setCopies] = useState<string[]>([]);
+  const [editsStopped, setEditsStopped] = useState(0);
+  useEffect(() => {
+    if (!active || !isTauri) return;
+    let disposed = false;
+    void editRecoveries(hostId).then((paths) => {
+      if (!disposed) setCopies(paths);
+    }).catch(console.error);
+    return () => { disposed = true; };
+  }, [active, hostId, edits.length, editsStopped]);
   const stopListening = useRef(new Map<string, () => void>());
   /** Saves that came in while the previous one was still uploading. */
   const savedAgain = useRef(new Set<string>());
@@ -259,11 +270,12 @@ export function FilesPane({
       remote: string,
       local: string | undefined,
       total: number | null,
-      edit?: { key: string; step: "open" | "save" },
+      edit?: { key: string; step: "open" | "save"; expectedRemote?: string },
       again?: { replace: string },
     ) => {
       const targetDir = cwdRef.current;
       let request: TransferRequest = { hostId, upload, remote, local, verify: settings().filesVerifyTransfers };
+      if (edit?.expectedRemote) request.expectedRemote = edit.expectedRemote;
       if (again) {
         request = { ...request, resume: true };
       } else if (!edit) {
@@ -418,94 +430,118 @@ export function FilesPane({
     return () => void unlisten.then((stop) => stop());
   }, [active, handle, uploadPaths]);
 
-  const patchEdit = useCallback((key: string, patch: Partial<EditingFile>) => {
-    setEdits((current) => current.map((file) => (file.key === key ? { ...file, ...patch } : file)));
-  }, []);
-
-  /** The remote file as it is now, for comparing with what was downloaded. */
-  const remoteStamp = async (files: FilesHandle, dir: string, name: string): Promise<RemoteStamp | null> => {
-    const found = (await files.list(dir)).find((entry) => entry.name === name && entry.kind !== "directory");
-    return found ? stampOf(found) : null;
+  // Transfer callbacks can run before React renders, including after a tab
+  // closes. Publish edits to the ref synchronously and key replies by token.
+  const replaceEdits = (next: EditingFile[]) => {
+    editsRef.current = next;
+    setEdits(next);
+  };
+  const editingFile = (key: string) => editsRef.current.find((file) => file.key === key);
+  const patchEdit = (key: string, patch: Partial<EditingFile>) => {
+    if (editingFile(key)) replaceEdits(editsRef.current.map((file) => (file.key === key ? { ...file, ...patch } : file)));
   };
 
-  /** Stops watching a file, deletes its local copy and drops it from the list. */
-  const stopEdit = useCallback((file: EditingFile) => {
+  const stopEdit = (file: EditingFile, discard = false) => {
     stopListening.current.get(file.key)?.();
     stopListening.current.delete(file.key);
     savedAgain.current.delete(file.key);
-    void editStop(file.key, file.local).catch(console.error);
-    setEdits((current) => current.filter((candidate) => candidate.key !== file.key));
-  }, []);
+    replaceEdits(editsRef.current.filter((candidate) => candidate.key !== file.key));
+    void editStop(file.key, discard)
+      .catch((reason) => setActionError(String(reason)))
+      .finally(() => setEditsStopped((count) => count + 1));
+  };
 
-  /** Uploads the saved copy, after asking when the remote file changed meanwhile. */
+  const discardDraft = async (file: EditingFile) => {
+    if (await confirm({ title: t.editDiscardTitle.replace("{name}", file.name), body: t.editDiscardBody, verb: t.editDiscard })) {
+      const current = editingFile(file.key);
+      if (current?.pending && !current.busy) stopEdit(current, true);
+    }
+  };
+
+  const saveRef = useRef<(key: string) => Promise<void>>(async () => {});
+  const finishSave = async (key: string, success: boolean) => {
+    try {
+      const changed = await editFinish(key, success);
+      if (!editingFile(key)) return;
+      const again = savedAgain.current.delete(key);
+      patchEdit(key, { busy: null, pending: !success || changed || again });
+      if (success && (changed || again)) void saveRef.current(key);
+    } catch (reason) {
+      if (!editingFile(key)) return;
+      patchEdit(key, { busy: null, pending: true });
+      setActionError(String(reason));
+    }
+  };
+
   const saveEdit = async (key: string) => {
-    const file = editsRef.current.find((candidate) => candidate.key === key);
+    const file = editingFile(key);
     if (!file || !handle) return;
     if (file.busy) {
       savedAgain.current.add(key);
       return;
     }
-    patchEdit(key, { busy: "upload" });
+    patchEdit(key, { busy: "upload", pending: true });
     try {
-      const conflict = editConflict(file.base, await remoteStamp(handle, file.dir, file.name));
-      if (conflict === "changed" || conflict === "gone") {
+      const snapshot = await editSnapshot(key, file.local);
+      if (!editingFile(key)) return;
+      const exists = (await handle.list(file.dir)).some((entry) => entry.name === file.name);
+      if (!editingFile(key)) return;
+      const check = exists ? await transferVerify(hostId, snapshot.local, file.remote) : null;
+      if (!editingFile(key)) return;
+      const conflict = editConflict(snapshot.baseline, check);
+      if (conflict === "synced") return finishSave(key, true);
+      if (conflict !== "same") {
         const gone = conflict === "gone";
+        const unknown = conflict === "unknown";
         const go = await confirm({
-          title: (gone ? t.editGoneTitle : t.editConflictTitle).replace("{name}", file.name),
-          body: gone ? t.editGoneBody : t.editConflictBody,
+          title: (gone ? t.editGoneTitle : unknown ? t.editUnknownTitle : t.editConflictTitle).replace("{name}", file.name),
+          body: gone ? t.editGoneBody : unknown ? t.editUnknownBody : t.editConflictBody,
           verb: gone ? t.editRecreate : t.editOverwrite,
           destructive: !gone,
         });
-        if (!go) {
-          patchEdit(key, { busy: null });
-          return;
-        }
+        if (!editingFile(key)) return;
+        if (!go) return finishSave(key, false);
       }
-      transfer(true, file.dir, file.local, null, { key, step: "save" });
+      // A queued save can run much later. Guard the exact revision that the
+      // user approved, including an explicitly confirmed recreation.
+      const expectedRemote = conflict === "gone" ? "missing" : check?.remoteSha256 ?? undefined;
+      void transfer(true, file.dir, snapshot.local, null, { key, step: "save", expectedRemote });
     } catch (reason) {
-      patchEdit(key, { busy: null });
+      if (!editingFile(key)) return;
       setActionError(`${file.remote}: ${String(reason)}`);
+      await finishSave(key, false);
     }
   };
-  const saveRef = useRef(saveEdit);
   saveRef.current = saveEdit;
 
-  editEnded.current = (edit, result) => {
-    const file = editsRef.current.find((candidate) => candidate.key === edit.key);
-    if (!file) return;
-    if (edit.step === "open") {
-      if (result === "failed") return stopEdit(file);
-      patchEdit(edit.key, { busy: null });
-      void (async () => {
-        try {
-          stopListening.current.set(
-            edit.key,
-            await editWatch(edit.key, file.local, () => void saveRef.current(edit.key)),
-          );
-          await editOpen(file.local);
-        } catch (reason) {
-          stopEdit(file);
-          // A binary would hang the editor: it is downloaded instead.
-          if (String(reason).includes(BINARY_CONTENT)) {
-            setActionError(t.editBinary.replace("{name}", file.name));
-            transfer(false, file.remote, undefined, file.base.size);
-            return;
-          }
-          setActionError(`${t.editFailed.replace("{name}", file.name)}${String(reason)}`);
-        }
-      })();
-      return;
+  const beginEdit = async (file: EditingFile) => {
+    try {
+      const watched = await editWatch(file.key, file.local, () => void saveRef.current(file.key));
+      if (!editingFile(file.key)) return watched.stop();
+      stopListening.current.set(file.key, watched.stop);
+      patchEdit(file.key, { busy: null, local: watched.local });
+      await editOpen(watched.local);
+    } catch (reason) {
+      if (!editingFile(file.key)) return;
+      stopEdit(file);
+      if (!file.pending && String(reason).includes(BINARY_CONTENT)) {
+        setActionError(t.editBinary.replace("{name}", file.name));
+        void transfer(false, file.remote, undefined, file.size);
+        return;
+      }
+      setActionError(`${t.editFailed.replace("{name}", file.name)}${String(reason)}`);
     }
-    // A save: what the remote file looks like now is the new base for the next conflict check.
-    void (async () => {
-      let base = file.base;
-      if (result === "done" && handle) base = (await remoteStamp(handle, file.dir, file.name).catch(() => null)) ?? base;
-      patchEdit(edit.key, { busy: null, base });
-      if (savedAgain.current.delete(edit.key)) void saveRef.current(edit.key);
-    })();
   };
 
-  /** Downloads the file to a copy of its own, opens it in the editor and uploads it again on every save. */
+  editEnded.current = (edit, result) => {
+    const file = editingFile(edit.key);
+    if (!file) return;
+    if (edit.step === "save") void finishSave(edit.key, result === "done");
+    else if (result === "failed") stopEdit(file);
+    else void beginEdit(file);
+  };
+
+  /** Recover an unsent draft first. Only a fresh open needs a download. */
   const openInEditor = async (entry: RemoteFile) => {
     if (!handle) return;
     const check = checkEditable(entry);
@@ -519,32 +555,40 @@ export function FilesPane({
       return setActionError(`${t.editFailed.replace("{name}", entry.name)}${t.renameInvalid}`);
     }
     const remote = joinPath(cwd, entry.name);
-    const key = editKey(hostId, remote);
-    const existing = editsRef.current.find((file) => file.key === key);
+    const existing = editsRef.current.find((file) => file.remote === remote);
     if (existing) {
       if (!existing.busy) void editOpen(existing.local).catch((reason) => setActionError(String(reason)));
       return;
     }
+    const generation = editGeneration.current;
     try {
-      const local = await editPrepare(hostId, remote);
-      setEdits((current) => [
-        ...current,
-        { key, remote, dir: cwd, name: entry.name, local, base: stampOf(entry), busy: "download" },
-      ]);
-      transfer(false, remote, local, entry.size, { key, step: "open" });
+      const { token: key, local, recovered } = await editPrepare(hostId, remote);
+      if (generation !== editGeneration.current) return void editStop(key).catch(console.error);
+      const file: EditingFile = { key, remote, dir: cwd, name: entry.name, local, size: entry.size, busy: "download", pending: recovered };
+      replaceEdits([...editsRef.current, file]);
+      if (recovered) {
+        setActionError(t.editRecovered.replace("{name}", entry.name));
+        void beginEdit(file);
+      } else {
+        void transfer(false, remote, local, entry.size, { key, step: "open" });
+      }
     } catch (reason) {
+      if (String(reason).includes("edit already open")) return setActionError(t.editInUse.replace("{name}", entry.name));
       setActionError(`${t.editFailed.replace("{name}", entry.name)}${String(reason)}`);
     }
   };
 
-  // The pane going away ends every edit: no watcher or copy outlives it.
   useEffect(
     () => () => {
-      for (const file of editsRef.current) {
+      editGeneration.current++;
+      const closing = editsRef.current;
+      editsRef.current = [];
+      for (const file of closing) {
         stopListening.current.get(file.key)?.();
-        void editStop(file.key, file.local).catch(console.error);
+        void editStop(file.key).catch(console.error);
       }
       stopListening.current.clear();
+      savedAgain.current.clear();
     },
     [],
   );
@@ -744,9 +788,22 @@ export function FilesPane({
     await navigate(handle, cwd);
   };
 
+  const recoveryMenu = copies.length > 0 && (
+    <Menu
+      label={t.editCopies}
+      icon={<FolderSearch />}
+      items={copies.map((path) => ({
+        key: path,
+        label: localName(path),
+        icon: <FolderSearch />,
+        onSelect: () => void revealLocal(path).catch((reason) => setActionError(String(reason))),
+      }))}
+    />
+  );
+
   if (connectError) {
     return (
-      <PaneFrame paneRef={paneRef} visible={visible} overlay={overlay} onClose={onClose}>
+      <PaneFrame paneRef={paneRef} visible={visible} overlay={overlay} onClose={onClose} actions={recoveryMenu}>
         <div className="flex flex-1 flex-col items-center px-6 pt-16 text-center">
           <CircleAlert className="mb-3 size-12 text-label-3" strokeWidth={1.5} />
           <p className="text-callout font-medium text-label-1">{t.filesFailed}</p>
@@ -763,7 +820,7 @@ export function FilesPane({
 
   if (!handle) {
     return (
-      <PaneFrame paneRef={paneRef} visible={visible} overlay={overlay} onClose={onClose}>
+      <PaneFrame paneRef={paneRef} visible={visible} overlay={overlay} onClose={onClose} actions={recoveryMenu}>
         <div className="flex flex-1 items-center justify-center gap-2 text-callout text-label-2">
           <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" strokeWidth={1.5} />
           {t.filesConnecting}
@@ -772,7 +829,7 @@ export function FilesPane({
     );
   }
 
-  const finished = transfers.some((item) => !isActive(item));
+  const finished = transfers.some(clearableTransfer);
 
   return (
     <PaneFrame
@@ -782,6 +839,7 @@ export function FilesPane({
       onClose={onClose}
       actions={
         <>
+          {recoveryMenu}
           <IconButton label={t.parentFolder} onClick={() => void navigate(handle, parentPath(cwd))} disabled={cwd === "/"}>
             <FolderUp />
           </IconButton>
@@ -957,12 +1015,31 @@ export function FilesPane({
                 <span className="min-w-0 flex-1 truncate" title={file.remote}>
                   {file.name}
                 </span>
-                <span className="shrink-0 text-label-3">
-                  {file.busy === "download" ? t.editBusyDownload : file.busy === "upload" ? t.editBusyUpload : t.editWatching}
-                </span>
-                <IconButton label={t.stopEditing} onClick={() => stopEdit(file)}>
-                  <X />
-                </IconButton>
+                {!file.busy && file.pending ? (
+                  <>
+                    <span className="shrink-0 text-danger">{t.editPending}</span>
+                    <Button variant="quiet" size="sm" onClick={() => void saveEdit(file.key)}>
+                      {t.retry}
+                    </Button>
+                    <Menu
+                      items={[
+                        { key: "reveal", label: t.showInFolder, icon: <FolderSearch />, onSelect: () => void revealLocal(file.local).catch((reason) => setActionError(String(reason))) },
+                        { key: "stop", label: t.stopEditing, icon: <X />, onSelect: () => stopEdit(file) },
+                        "separator",
+                        { key: "discard", label: t.editDiscard, icon: <Trash2 />, danger: true, onSelect: () => void discardDraft(file) },
+                      ]}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <span className="shrink-0 text-label-3">
+                      {file.busy === "download" ? t.editBusyDownload : file.busy === "upload" ? t.editBusyUpload : t.editWatching}
+                    </span>
+                    <IconButton label={t.stopEditing} disabled={Boolean(file.busy)} onClick={() => stopEdit(file)}>
+                      <X />
+                    </IconButton>
+                  </>
+                )}
               </li>
             ))}
           </ul>
@@ -978,7 +1055,7 @@ export function FilesPane({
                 variant="quiet"
                 size="sm"
                 className="ml-auto"
-                onClick={() => setTransfers((current) => current.filter(isActive))}
+                onClick={() => setTransfers((current) => current.filter((item) => !clearableTransfer(item)))}
               >
                 {t.clearFinished}
               </Button>
@@ -1298,7 +1375,7 @@ function TransferRow({
             <X />
           </IconButton>
         )}
-        {canResume(item) && (
+        {!item.edit && canResume(item) && (
           <>
             <Button variant="quiet" size="sm" onClick={onResume}>
               {t.transferResume}
@@ -1308,12 +1385,12 @@ function TransferRow({
             </IconButton>
           </>
         )}
-        {canVerify(item) && !verdict && (
+        {!item.edit && canVerify(item) && !verdict && (
           <Button variant="quiet" size="sm" disabled={item.verifying} onClick={onVerify}>
             {item.verifying ? t.transferVerifying : t.transferVerify}
           </Button>
         )}
-        {item.state === "done" && !item.upload && isTauri && (
+        {item.state === "done" && !item.edit && !item.upload && isTauri && (
           <IconButton label={t.showInFolder} onClick={() => void revealLocal(item.local)}>
             <FolderSearch />
           </IconButton>
@@ -1334,7 +1411,7 @@ function TransferRow({
       {item.state === "failed" && item.message && (
         <p className="selectable mt-1 text-callout break-all text-danger">{item.message}</p>
       )}
-      {(item.state === "failed" || item.state === "cancelled") && !item.resumable && (
+      {(item.state === "failed" || item.state === "cancelled") && !item.edit && !item.resumable && (
         <p className="mt-1 text-callout text-label-3">{t.transferNoResume}</p>
       )}
       {verdict && (
