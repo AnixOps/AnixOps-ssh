@@ -73,6 +73,22 @@ export function previewSession(
   }, 120);
 
   const run = (command: string) => {
+    // Pseudo-commands that stand in for a remote program, to preview triggers and the tab status:
+    // `osc <number> <text>` sends that escape sequence, `bell` rings, `build` prints lines the sample rules colour.
+    const [word, number, ...rest] = command.split(" ");
+    if (word === "osc" && /^\d+$/.test(number ?? "")) {
+      emit(`${ESC}]${number};${rest.join(" ")}\x07`);
+      emit(prompt);
+      return;
+    }
+    if (command === "bell") {
+      emit("\x07" + prompt);
+      return;
+    }
+    if (command === "build") {
+      emit(["Compiling app v1.2.0", "error[E0432]: unresolved import `config`", "warning: unused variable `retries`", "build failed"].join(CRLF) + CRLF + prompt);
+      return;
+    }
     if (command === "exit") {
       emit("logout" + CRLF);
       closed = true;

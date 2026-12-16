@@ -60,6 +60,7 @@ export class ShellIntegrationLineSource implements LineSource {
         break;
       case "commandEnd":
       case "promptEnd":
+      case "status":
         break;
     }
   }

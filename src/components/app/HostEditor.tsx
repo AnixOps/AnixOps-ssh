@@ -1,5 +1,7 @@
 import { ChevronRight, FileUp, RefreshCw, Star, Trash2 } from "lucide-react";
+import { AnimatePresence } from "motion/react";
 import { useEffect, useRef, useState } from "react";
+import { HostTriggersDialog } from "@/components/app/TriggersSettings";
 import { HostHistory, HostVault } from "@/components/app/HostSync";
 import { ProxySection } from "@/components/app/ProxySection";
 import { SecretField } from "@/components/app/SecretField";
@@ -33,12 +35,14 @@ import {
   type SerialParity,
   type SerialPortInfo,
 } from "@/lib/backend";
-import { logHostSet, logSettingsGet } from "@/lib/aiBackend";
+import { logHostSet, logSettingsGet } from "@/lib/logBackend";
 import { t } from "@/lib/i18n";
 import { hostKeepSession, setHostKeepSession, type KeepSession } from "@/lib/keepSession";
 import { choiceValue, hostChoice, type HostChoice } from "@/lib/sessionLogs";
 import { BAUD_RATES, defaultSerial, serialReady } from "@/lib/serialUi";
 import { cleanProxy, proxyReady } from "@/lib/proxyUi";
+import { removeHostTriggers, setHostTriggers, triggerConfig } from "@/lib/triggers/store";
+import type { TriggerRule } from "@/lib/triggers/rules";
 import { requestVaultUnlock } from "@/lib/vaultUi";
 import { cn } from "@/lib/utils";
 
@@ -110,6 +114,11 @@ export function HostEditor({
   const [logChoice, setLogChoice] = useState<HostChoice>("default");
   const [keep, setKeep] = useState<KeepSession>(host ? hostKeepSession(host.id) : "off");
   const [logLoaded, setLogLoaded] = useState<HostChoice | null>(null);
+  // This host's trigger rules are kept on this device (see lib/triggers/store.ts); saved with the host.
+  const storedTriggers = host ? triggerConfig().hosts[host.id] : undefined;
+  const [useGlobalTriggers, setUseGlobalTriggers] = useState(storedTriggers?.useGlobal ?? true);
+  const [hostRules, setHostRules] = useState<TriggerRule[]>(storedTriggers?.rules ?? []);
+  const [triggersOpen, setTriggersOpen] = useState(false);
   // Connection details and credentials come first; the rest waits under
   // "Advanced" (brand H5), open when this host already uses any of it.
   const [advancedOpen, setAdvancedOpen] = useState(() => {
@@ -117,7 +126,7 @@ export function HostEditor({
     return Boolean(
       start &&
         (start.proxyJump || (start.engine && start.engine !== "auto") || start.proxy || start.shellIntegration || start.forwardX11),
-    ) || (host ? hostKeepSession(host.id) !== "off" : false);
+    ) || (host ? hostKeepSession(host.id) !== "off" : false) || Boolean(storedTriggers);
   });
   // A new host (not a tab being saved) can connect as soon as it is saved.
   const offerConnect = !host && !prefill;
@@ -218,6 +227,16 @@ export function HostEditor({
         }
       }
       setHostKeepSession(id, keep);
+      if (useGlobalTriggers !== (storedTriggers?.useGlobal ?? true) || JSON.stringify(hostRules) !== JSON.stringify(storedTriggers?.rules ?? [])) {
+        try {
+          await setHostTriggers(id, useGlobalTriggers, hostRules);
+        } catch (reason) {
+          // The host itself is saved; only its trigger rules are not.
+          setError(String(reason));
+          setBusy(false);
+          return;
+        }
+      }
       onDone({ id, connect });
     } catch (reason) {
       setError(String(reason));
@@ -232,6 +251,7 @@ export function HostEditor({
     setBusy(true);
     try {
       await deleteHost(host.id);
+      void removeHostTriggers(host.id).catch(console.error);
       onDone();
     } catch (reason) {
       setError(String(reason));
@@ -243,6 +263,7 @@ export function HostEditor({
   const title = !host ? (serialOn ? t.newSerialHost : t.newHost) : saved ? t.editHost : t.saveToHosts;
 
   return (
+    <>
     <Overlay
       labelledBy="host-editor-title"
       onDismiss={onCancel}
@@ -533,6 +554,23 @@ export function HostEditor({
               />
             </div>
 
+            <div className="space-y-2">
+              <div className="min-w-0">
+                <p className="text-callout text-label-1">{t.hostTriggers}</p>
+                <p className="mt-0.5 text-callout text-label-3">{t.hostTriggersHint}</p>
+              </div>
+              <div className="flex items-center justify-between gap-4">
+                <p className="min-w-0 text-callout text-label-1">{t.hostTriggersGlobal}</p>
+                <Switch on={useGlobalTriggers} label={t.hostTriggersGlobal} onClick={() => setUseGlobalTriggers(!useGlobalTriggers)} />
+              </div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <Button type="button" variant="secondary" onClick={() => setTriggersOpen(true)}>
+                  {t.hostTriggersEdit}
+                </Button>
+                <span className="text-callout text-label-2">{t.hostTriggersExtra.replace("{n}", String(hostRules.length))}</span>
+              </div>
+            </div>
+
             {saved && host && <HostVault hostId={host.id} onMoved={onDone} />}
             {saved && host && <HostHistory hostId={host.id} onRestored={onDone} />}
             {!serialOn && (
@@ -582,6 +620,13 @@ export function HostEditor({
           </Button>
         </div>
     </Overlay>
+    {/* Beside the editor, not inside it: a dialog in a dialog would hand its keys to this one. */}
+    <AnimatePresence>
+      {triggersOpen && (
+        <HostTriggersDialog hostName={name.trim() || nameFallback || t.newHost} rules={hostRules} onChange={setHostRules} onClose={() => setTriggersOpen(false)} />
+      )}
+    </AnimatePresence>
+    </>
   );
 }
 

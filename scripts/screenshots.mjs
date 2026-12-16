@@ -37,6 +37,8 @@ const scenes = [
   { name: "broadcast-production", query: "", size: { width: 860, height: 520 }, open: ["staging-api", "prod-db"], keys: "Control+Shift+B" },
   { name: "menu-host", query: "", size: { width: 860, height: 520 }, rightClick: { role: "button", name: "prod-web-01" } },
   { name: "menu-field", query: "lang=en", size: { width: 860, height: 520 }, search: "prod", rightClick: { role: "textbox" } },
+  { name: "mcp-approval", query: "mcp=approval", waitText: "要运行的命令" },
+  { name: "mcp-approval-allow", query: "mcp=approval-dev", waitText: "要输入终端的文字" },
   { name: "askpass", query: "askpass=1" },
   { name: "askpass-touch", query: "askpass=touch" },
   { name: "askpass-pin", query: "askpass=pin" },
@@ -50,7 +52,26 @@ const scenes = [
   { name: "settings-files", query: "", nav: "设置", section: "files" },
   { name: "settings-connections", query: "", nav: "设置", section: "connections", scrollEnd: true },
   { name: "settings-security", query: "", nav: "设置", section: "security" },
-  { name: "settings-ai", query: "", nav: "设置", section: "ai" },
+  // Triggers and alerts: the page, the rule dialog (a send-text rule that names a password prompt is refused), the tab status dots.
+  { name: "settings-triggers", query: "", nav: "设置", section: "triggers" },
+  { name: "settings-triggers-end", query: "", nav: "设置", section: "triggers", scrollEnd: true },
+  { name: "trigger-editor", query: "", nav: "设置", section: "triggers", clicks: [{ name: "添加规则" }] },
+  {
+    name: "trigger-editor-send",
+    query: "",
+    nav: "设置",
+    section: "triggers",
+    clicks: [{ name: "添加规则" }],
+    selects: [{ label: "动作", value: "sendText" }],
+    fills: [{ placeholder: "\\berror\\b", value: "Password:" }],
+  },
+  { name: "trigger-highlight", query: "", open: ["prod-web-01"], type: ["build"] },
+  { name: "tab-status", query: "", open: ["prod-db", "staging-api", "prod-web-01", "home-nas"], openType: { "prod-db": "osc 6973 status=running", "staging-api": "osc 6973 status=waiting", "prod-web-01": "osc 6973 status=error", "home-nas": "osc 6973 status=done" } },
+  { name: "host-triggers", query: "", clicks: [{ name: "更多", exact: false }, { name: "编辑主机|保存到主机列表", role: "menuitem", regex: true }], advanced: true, click: "编辑本主机的规则" },
+  // MCP: off (the default), then on with a client that connected, and the token shown.
+  { name: "settings-mcp-off", query: "", nav: "设置", section: "mcp" },
+  { name: "settings-mcp", query: "mcp=on", nav: "设置", section: "mcp", waitText: "正在监听", waitTextEn: "Listening on" },
+  { name: "settings-mcp-token", query: "mcp=on", nav: "设置", section: "mcp", clicks: [{ name: "显示令牌" }], waitText: "3f9c1b7a52d84e60", waitTextEn: "3f9c1b7a52d84e60", scrollEnd: true },
   { name: "settings-logs", query: "", nav: "设置", section: "logs" },
   { name: "settings-sync", query: "", nav: "设置", section: "sync", scrollEnd: true },
   { name: "settings-privacy", query: "", nav: "设置", section: "privacy" },
@@ -202,6 +223,13 @@ async function playScene(context, scene, { en = false } = {}) {
       await page.getByRole("button", { name: /^(?:主机|Hosts)$/ }).click();
     await page.getByRole("button", { name: new RegExp(host) }).first().dblclick();
     await page.waitForTimeout(300);
+    if (scene.openType?.[host]) {
+      await page.locator(".xterm-screen").last().waitFor();
+      await page.waitForTimeout(400);
+      await page.keyboard.type(scene.openType[host]);
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(200);
+    }
   }
   if (scene.local) await page.getByRole("button", { name: name("打开本地终端") }).click();
   if (scene.open || scene.local) await page.locator(".xterm-screen").last().waitFor();
@@ -247,6 +275,9 @@ async function playScene(context, scene, { en = false } = {}) {
     const click = scene.query.includes("lang=en") ? raw : step(raw);
     await page.getByRole(click.role ?? "button", { name: click.regex || en ? new RegExp(click.regex ? click.name : `^${click.name}$`) : click.name, exact: click.regex || en ? undefined : (click.exact ?? true) }).first().click();
   }
+  if (scene.advanced) await page.locator("details > summary").first().click();
+  for (const choice of scene.selects ?? [])
+    await page.getByLabel(en ? new RegExp(`^${englishName(choice.label)}$`) : choice.label, { exact: !en }).selectOption(choice.value);
   for (const field of scene.fills ?? [])
     await (field.label ? page.getByLabel(new RegExp(field.label)) : page.getByPlaceholder(field.placeholder)).first().fill(field.value);
   for (const click of scene.clicksAfter ?? [])

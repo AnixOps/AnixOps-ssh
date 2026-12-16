@@ -2,7 +2,7 @@ import type { IDecoration, IMarker, Terminal } from "@xterm/xterm";
 import { t } from "@/lib/i18n";
 import { ShellIntegrationLineSource } from "./lineSource";
 import { PromptMarks, type PromptMark } from "./marks";
-import { INTEGRATION_OSC, parseIntegrationOsc, parseOsc7 } from "./osc";
+import { INTEGRATION_OSC, parseIntegrationOsc, parseOsc7, type IntegrationEvent } from "./osc";
 
 /** The last command the shell reported, with where its output sits in the buffer. */
 export interface ReportedCommand {
@@ -46,6 +46,8 @@ export function markLabel(mark: Pick<PromptMark, "command" | "exitCode" | "statu
 export function attachShellIntegration(
   terminal: Terminal,
   source: ShellIntegrationLineSource,
+  /** Told of every event after the marks and the line source have it (tab status, alerts). */
+  onEvent: (event: IntegrationEvent) => void = () => {},
 ): ShellIntegrationHandle {
   const decorations = new Map<PromptMark<IMarker>, { decoration: IDecoration; element: HTMLElement | null }>();
 
@@ -88,6 +90,7 @@ export function attachShellIntegration(
       if (marker) marks.promptStart(marker);
     } else if (event.kind === "commandStart") marks.commandStart(event.command);
     else if (event.kind === "commandEnd") marks.commandEnd(event.exitCode);
+    onEvent(event);
     return true;
   });
   // A shell without the script may still say where it is (OSC 7).

@@ -5,12 +5,10 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { Cable, CaseSensitive, ChevronDown, ChevronUp, ClipboardPaste, Copy, Eraser, FolderOpen, LoaderCircle, Pencil, Regex, RotateCw, Search, Sparkles, SquareArrowOutUpRight, TextSelect, Unplug, WholeWord, X } from "lucide-react";
+import { Cable, CaseSensitive, ChevronDown, ChevronUp, ClipboardPaste, Copy, Eraser, FolderOpen, LoaderCircle, Pencil, Regex, RotateCw, Search, SquareArrowOutUpRight, TextSelect, Unplug, WholeWord, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CompletionPopup, type PopupPlacement } from "@/components/app/CompletionPopup";
-import { AskAiPanel, ASK_AI_WIDTH } from "@/components/app/AskAiPanel";
-import { useAiReady } from "@/lib/aiBackend";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ContextMenu, type MenuEntry } from "@/components/ui/menu";
@@ -51,9 +49,11 @@ import { CompletionController, type ViewState } from "@/lib/completion/controlle
 import { completionPrefs, commandHistory, onCompletionPrefs } from "@/lib/completion/prefs";
 import { createPathLister } from "@/lib/completion/remotePaths";
 import { commandNames, loadSpec } from "@/lib/completion/specs";
-import { commandOutput, lastLines } from "@/lib/ai/buffer";
-import type { ContextSource } from "@/lib/ai/context";
+import { lastLines } from "@/lib/terminalText";
+import { useDrivenBy } from "@/lib/mcpDriven";
 import { attachShellIntegration, type ShellIntegrationHandle } from "@/lib/shellIntegration/attach";
+import { attachSessionAlerts, type SessionAlerts } from "@/lib/triggers/session";
+import type { TabActivity } from "@/lib/tabStatus";
 import { clearTerminalCwd, publishTerminalCwd } from "@/lib/terminalCwd";
 import { ShellIntegrationLineSource } from "@/lib/shellIntegration/lineSource";
 import { pasteNeedsConfirm, type BroadcastScope, targetsFor } from "@/lib/broadcast";
@@ -102,6 +102,10 @@ export interface SessionMeta {
   remoteTitle?: string;
   /** The bell rang while the pane was not in front. */
   bell?: boolean;
+  /** What the tab says at a glance: a command runs, the terminal waits, a command finished out of sight. */
+  activity?: TabActivity;
+  /** "Alert when this command finishes" is armed. */
+  alertNext?: boolean;
 }
 
 export type SessionStatus = (
@@ -163,9 +167,8 @@ export function TerminalView({
   /** Set when the server ended the session asking for another account. */
   const [loginUser, setLoginUser] = useState<{ user: string; instead: string } | null>(null);
   const integrationRef = useRef<ShellIntegrationHandle | null>(null);
-  const [askOpen, setAskOpen] = useState(false);
-  // Hidden until AI is on and configured, so it cannot be hit by accident.
-  const aiReady = useAiReady();
+  /** The AI client (over MCP) that acted on this terminal in the last seconds. */
+  const drivenBy = useDrivenBy(tabKey);
   const [findOpen, setFindOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [caseSensitive, setCaseSensitive] = useState(false);
@@ -192,6 +195,9 @@ export function TerminalView({
   const copySearchRef = useRef<(forward: boolean) => void>(() => {});
   const actionsRef = useRef({ copy: () => {}, paste: () => {}, clear: () => {} });
   const metaRef = useRef<SessionMeta>({});
+  const alertsRef = useRef<SessionAlerts | null>(null);
+  const hostNameRef = useRef(hostName);
+  hostNameRef.current = hostName;
   const statusRef = useRef<SessionStatus>({ state: "connecting" });
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -199,6 +205,7 @@ export function TerminalView({
   const report = useCallback(
     (next: SessionStatus) => {
       endedRef.current = next.state === "exited";
+      if (endedRef.current) alertsRef.current?.ended();
       const full = { ...next, ...metaRef.current };
       statusRef.current = full;
       setStatus(full);
@@ -294,7 +301,22 @@ export function TerminalView({
       const cursor = cursorOf();
       return { x: cursor.x, y: cursor.absoluteY, cols: cursor.cols };
     });
-    const integration = attachShellIntegration(terminal, lineSource);
+    // Triggers, the bell, OSC 9 / 777 and the tab's status dot.
+    const alerts = attachSessionAlerts(terminal, {
+      tabKey,
+      hostId,
+      label: () => hostNameRef.current || t.localTerminal,
+      attending: () => activeRef.current && document.hasFocus(),
+      setMeta: updateMeta,
+      canSend: () => sessionRef.current !== null && !endedRef.current,
+      send: (data) => sessionRef.current?.write(data),
+      theme: () => terminalTheme(),
+      onSlowRule: (name) => console.warn(t.ruleSlow.replace("{name}", name)),
+    });
+    alertsRef.current = alerts;
+    const onWindowFocus = () => activeRef.current && alerts.attend();
+    window.addEventListener("focus", onWindowFocus);
+    const integration = attachShellIntegration(terminal, lineSource, (event) => alerts.integrationEvent(event));
     // The files pane can follow this terminal's folder.
     const cwdOwner = Symbol("terminal");
     if (hostId) {
@@ -739,9 +761,6 @@ export function TerminalView({
       return true;
     });
     const titleChange = terminal.onTitleChange((title) => updateMeta({ remoteTitle: sanitizeTitle(title) || undefined }));
-    const bell = terminal.onBell(() => {
-      if (!activeRef.current) updateMeta({ bell: true });
-    });
     // The view fits at once; the session hears the size once dragging
     // settles, so the remote app redraws once instead of on every frame.
     const sendResize = trailingDebounce(
@@ -916,9 +935,14 @@ export function TerminalView({
         terminal.focus();
       },
       write: (data) => sessionRef.current?.write(data),
+      readText(maxLines) {
+        const buffer = terminal.buffer.active;
+        return lastLines(buffer, buffer.baseY + buffer.cursorY, maxLines);
+      },
       paste: (text) => terminal.paste(text),
       connected: () => sessionRef.current !== null,
       focus: () => terminal.focus(),
+      setAlertNext: (on) => alerts.setAlertNext(on),
       toggleCopyMode: () => (copy ? exitCopyMode() : enterCopyMode()),
       busy() {
         if (!sessionRef.current) return null;
@@ -1011,7 +1035,9 @@ export function TerminalView({
       mouseOff.dispose();
       stopMouseSetting();
       titleChange.dispose();
-      bell.dispose();
+      window.removeEventListener("focus", onWindowFocus);
+      alerts.dispose();
+      alertsRef.current = null;
       window.clearTimeout(typingTimer);
       sendResize.cancel();
       scheme.removeEventListener("change", updateTheme);
@@ -1030,7 +1056,7 @@ export function TerminalView({
 
   useEffect(() => {
     if (!active) return;
-    if (metaRef.current.bell) updateMeta({ bell: false });
+    if (document.hasFocus()) alertsRef.current?.attend();
     const frame = window.requestAnimationFrame(() => {
       fitRef.current?.fit();
       terminalRef.current?.focus();
@@ -1043,39 +1069,6 @@ export function TerminalView({
     const frame = window.requestAnimationFrame(() => fitRef.current?.fit());
     return () => window.cancelAnimationFrame(frame);
   }, [broadcast]);
-
-  // What the "Ask AI" panel may offer; read only when the person asks for it.
-  const askSource = useMemo<ContextSource>(() => {
-    const bottom = (terminal: Terminal) => terminal.buffer.active.baseY + terminal.buffer.active.cursorY;
-    return {
-      selection: () => terminalRef.current?.getSelection() ?? "",
-      lastLines: (count) => {
-        const terminal = terminalRef.current;
-        return terminal ? lastLines(terminal.buffer.active, bottom(terminal), count) : "";
-      },
-      lastCommand: () => {
-        const terminal = terminalRef.current;
-        const reported = integrationRef.current?.lastCommand();
-        if (!terminal || !reported) return null;
-        return {
-          command: reported.command,
-          exitCode: reported.exitCode,
-          output: commandOutput(terminal.buffer.active, reported.promptLine, reported.nextPromptLine, bottom(terminal)),
-        };
-      },
-    };
-  }, []);
-
-  // The panel narrows the terminal.
-  useEffect(() => {
-    const frame = window.requestAnimationFrame(() => fitRef.current?.fit());
-    return () => window.cancelAnimationFrame(frame);
-  }, [askOpen]);
-
-  const closeAsk = () => {
-    setAskOpen(false);
-    terminalRef.current?.focus();
-  };
 
   const find = (forward: boolean, incremental = false) => {
     const search = searchRef.current;
@@ -1199,8 +1192,7 @@ export function TerminalView({
           link layer covers the whole screen); kept inside their own stacking
           context, every card below (session ended, reconnecting, paste) sits
           above them and gets its clicks. */}
-      <div ref={containerRef} className={`absolute top-2 left-3 isolate ${broadcast ? "bottom-9" : "bottom-2"}`}
-        style={{ right: askOpen ? ASK_AI_WIDTH : 0 }}
+      <div ref={containerRef} className={`absolute top-2 right-0 left-3 isolate ${broadcast ? "bottom-9" : "bottom-2"}`}
       />
       {broadcast && <BroadcastBadge scope={broadcast} />}
       {split === "inactive" && <div aria-hidden data-pane-dim className="pointer-events-none absolute inset-0 z-sticky bg-bg/40" />}
@@ -1275,25 +1267,17 @@ export function TerminalView({
         />
       )}
 
-      {aiReady && !askOpen && (
+      {drivenBy !== null && (
         <div className="absolute top-3 right-4 z-dropdown">
-          <Tooltip label={t.askAi}>
-            <Button variant="quiet" size="icon-sm" aria-label={t.askAi} onClick={() => setAskOpen(true)}>
-              <Sparkles />
-            </Button>
+          <Tooltip label={t.mcpDrivenBy.replace("{client}", drivenBy || t.mcpUnknownClient)}>
+            <span
+              role="img"
+              aria-label={t.mcpDrivenBy.replace("{client}", drivenBy || t.mcpUnknownClient)}
+              data-mcp-driven
+              className="block size-2 rounded-full bg-(--accent) ring-4 ring-(--accent)/20"
+            />
           </Tooltip>
         </div>
-      )}
-      {askOpen && (
-        <AskAiPanel
-          source={askSource}
-          onInsert={(command) => {
-            // Fills the input line only; Enter is the person's to press.
-            terminalRef.current?.paste(command);
-            terminalRef.current?.focus();
-          }}
-          onClose={closeAsk}
-        />
       )}
 
       <AnimatePresence>
@@ -1302,7 +1286,7 @@ export function TerminalView({
           initial={{ opacity: 0, y: -6 }}
           animate={{ opacity: 1, y: 0, transition: { duration: duration.toggle, ease: ease.emphasized } }}
           exit={{ opacity: 0, y: -6, transition: leave }}
-          style={{ right: askOpen ? `calc(${ASK_AI_WIDTH} + 1rem)` : aiReady ? "3.25rem" : "1rem" }}
+          style={{ right: drivenBy !== null ? "2.25rem" : "1rem" }}
           onKeyDown={(event) => event.key === "Escape" && closeFind()}
           className="material-bar absolute top-3 z-dropdown flex items-center gap-1 rounded-sm p-1 shadow-2 ring-1 ring-separator"
         >

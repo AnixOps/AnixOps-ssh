@@ -4,11 +4,15 @@ export interface TerminalTarget {
   send(text: string, run: boolean): void;
   /** Raw input to the session, as if typed here (no echo, no focus change). */
   write(data: string): void;
+  /** The last `maxLines` lines of the screen and scrollback as plain text (for MCP clients). */
+  readText(maxLines: number): string;
   /** Pastes text without running it or taking focus. */
   paste(text: string): void;
   connected(): boolean;
   /** Gives the terminal the keyboard focus. */
   focus(): void;
+  /** Arms or disarms "alert when this command finishes" (iTerm2's Alert on next mark). */
+  setAlertNext?(on: boolean): void;
   /** What closing would interrupt: the running command (shell integration),
    *  "" for a full-screen program, null when the shell is idle or unknown. */
   busy(): string | null;

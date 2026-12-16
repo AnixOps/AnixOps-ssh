@@ -119,6 +119,13 @@ impl Session {
     /// Runs a command and collects its output. Has no time limit of its
     /// own; wrap it in `tokio::time::timeout` if needed.
     pub async fn exec(&self, command: &str) -> Result<ExecOutput> {
+        Ok(self.exec_capped(command, usize::MAX).await?.0)
+    }
+
+    /// Like [`Session::exec`], but keeps at most `max_bytes` of each stream.
+    /// The second value says whether output was dropped. Dropping the future
+    /// (a timeout) closes the channel.
+    pub async fn exec_capped(&self, command: &str, max_bytes: usize) -> Result<(ExecOutput, bool)> {
         let mut channel = self.open_session_channel().await?;
         channel.exec(true, command.as_bytes().to_vec()).await?;
         let mut output = ExecOutput {
@@ -126,19 +133,24 @@ impl Session {
             stderr: Vec::new(),
             exit: ExitStatus::Unknown,
         };
-        let mut requested = false;
+        let mut truncated = false;
+        let mut keep = |buffer: &mut Vec<u8>, data: &[u8]| {
+            let room = max_bytes.saturating_sub(buffer.len());
+            if data.len() > room {
+                truncated = true;
+            }
+            buffer.extend_from_slice(&data[..data.len().min(room)]);
+        };
         loop {
             match channel.wait().await {
-                Some(ChannelMsg::Success) => requested = true,
+                Some(ChannelMsg::Success) => {}
                 Some(ChannelMsg::Failure) => {
                     return Err(Error::Channel(
                         "the server refused to run the command".into(),
                     ))
                 }
-                Some(ChannelMsg::Data { data }) => output.stdout.extend_from_slice(&data),
-                Some(ChannelMsg::ExtendedData { data, ext: 1 }) => {
-                    output.stderr.extend_from_slice(&data)
-                }
+                Some(ChannelMsg::Data { data }) => keep(&mut output.stdout, &data),
+                Some(ChannelMsg::ExtendedData { data, ext: 1 }) => keep(&mut output.stderr, &data),
                 Some(ChannelMsg::ExitStatus { exit_status }) => {
                     output.exit = ExitStatus::Code(exit_status)
                 }
@@ -149,8 +161,7 @@ impl Session {
                 Some(_) => {}
             }
         }
-        let _ = requested;
-        Ok(output)
+        Ok((output, truncated))
     }
 
     /// Opens an interactive shell on a pseudo-terminal.

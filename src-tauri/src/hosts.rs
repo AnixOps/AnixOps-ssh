@@ -523,7 +523,12 @@ fn snapshot(config: &AppConfig, ssh_config_aliases: &[String]) -> Vec<HostView> 
 
 #[tauri::command]
 pub async fn load_hosts(daemon: State<'_, DaemonState>) -> Result<HostsSnapshot, String> {
-    let (config, _) = working_config(&daemon).await?;
+    hosts_snapshot(&daemon).await
+}
+
+/// The host list the window shows; the MCP server reads it too.
+pub(crate) async fn hosts_snapshot(daemon: &DaemonState) -> Result<HostsSnapshot, String> {
+    let (config, _) = working_config(daemon).await?;
     let discovery = scan_default_ssh_config();
     Ok(HostsSnapshot {
         hosts: snapshot(&config, &discovery.aliases),

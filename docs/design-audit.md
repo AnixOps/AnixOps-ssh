@@ -40,7 +40,7 @@ Before and after files are `docs/design-audit/{before,after}/<name>-{light,dark}
 | Import dialog | `import` | `import` | Custom alerts and checkboxes; mixed button levels. Now `Notice`, `Badge`, one primary. |
 | Known hosts | settings | settings | Remove icon deleted immediately; now confirm explaining the key will be asked again. |
 | Team vaults | settings (Team nav) | same | Inline member-removal confirm (TeamVaults.tsx:179,230); now `useConfirm()` naming the member and stating that keys rotate (PR #42). Revocation dates and new error strings (`certificate_expired`, `stale_key_generation`) use `Notice`. |
-| AI panel | `terminal` | same | Raw buttons; spring; fixed-px text. Now shared button and `Notice`. |
+| MCP approval dialog | `mcp-approval` | same | Replaces the removed AI panel. `Overlay`, Deny first and focused, one primary, `Notice` for production hosts. |
 | Askpass, host-key, vault-unlock dialogs | `askpass` | `askpass` | Cancel was not the default focus; primary mixed with `ghost`. Now Overlay focus trap, Cancel first, one primary. |
 | First-run card and empty states | `first-run`, `no-ssh` | same | `z-40` literal, fade/slide of 400 ms, buttons at three levels. Now token z-index, one primary, a shortcut list for discovery. |
 | Error states | `no-ssh`, `exited` | same | Red text without icon or next step. Now `Notice` with icon and an action sentence. |
