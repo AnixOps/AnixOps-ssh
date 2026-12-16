@@ -270,11 +270,12 @@ export function FilesPane({
       remote: string,
       local: string | undefined,
       total: number | null,
-      edit?: { key: string; step: "open" | "save" },
+      edit?: { key: string; step: "open" | "save"; expectedRemote?: string },
       again?: { replace: string },
     ) => {
       const targetDir = cwdRef.current;
       let request: TransferRequest = { hostId, upload, remote, local, verify: settings().filesVerifyTransfers };
+      if (edit?.expectedRemote) request.expectedRemote = edit.expectedRemote;
       if (again) {
         request = { ...request, resume: true };
       } else if (!edit) {
@@ -489,7 +490,10 @@ export function FilesPane({
         if (!editingFile(key)) return;
         if (!go) return finishSave(key, false);
       }
-      void transfer(true, file.dir, snapshot.local, null, { key, step: "save" });
+      // A queued save can run much later. Guard the exact revision that the
+      // user approved, including an explicitly confirmed recreation.
+      const expectedRemote = conflict === "gone" ? "missing" : check?.remoteSha256 ?? undefined;
+      void transfer(true, file.dir, snapshot.local, null, { key, step: "save", expectedRemote });
     } catch (reason) {
       if (!editingFile(key)) return;
       setActionError(`${file.remote}: ${String(reason)}`);

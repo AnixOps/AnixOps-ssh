@@ -26,6 +26,7 @@ pub trait DraftFiles {
     fn digest(&self, path: &Path) -> io::Result<String>;
     fn snapshot(&self, source: &Path, target: &Path) -> io::Result<String>;
     fn publish(&self, source: &Path, target: &Path) -> io::Result<()>;
+    fn detach(&self, source: &Path, target: &Path) -> io::Result<()>;
     fn remove(&self, path: &Path) -> io::Result<()>;
 }
 
@@ -60,6 +61,10 @@ impl DraftFiles for Disk {
     fn publish(&self, source: &Path, target: &Path) -> io::Result<()> {
         // Publish exclusively, even if a previous editor just recreated its file.
         fs::hard_link(source, target)
+    }
+
+    fn detach(&self, source: &Path, target: &Path) -> io::Result<()> {
+        fs::rename(source, target)
     }
 
     fn remove(&self, path: &Path) -> io::Result<()> {
@@ -98,6 +103,39 @@ fn forget_staging(path: &Path) {
     if let Some(dir) = path.parent() {
         let _ = fs::remove_dir(dir);
     }
+}
+
+/// A sibling under the host directory, so recoveries can still show a file
+/// if the app exits after the rename. Startup only sweeps staging.
+fn closing_path(local: &Path) -> io::Result<PathBuf> {
+    let name = local
+        .file_name()
+        .ok_or_else(|| io::Error::other("missing file name"))?;
+    Ok(folder(local)?.with_extension("closing").join(name))
+}
+
+fn restore(files: &impl DraftFiles, held: &Path, local: &Path) -> io::Result<()> {
+    // Never replace a second save that has already recreated the editor path.
+    files.publish(held, local)?;
+    files.remove(held)?;
+    let _ = fs::remove_dir(folder(held)?);
+    Ok(())
+}
+
+fn recover_close(files: &impl DraftFiles, local: &Path) -> io::Result<()> {
+    let held = closing_path(local)?;
+    let dir = folder(&held)?;
+    if !held.try_exists()? {
+        // An interruption before the rename can leave an empty reservation.
+        let _ = fs::remove_dir(dir);
+    } else if local.try_exists()? {
+        // Keep the other version in recoveries, without making it the
+        // current draft after a later successful save removes the newer one.
+        files.detach(dir, &dir.with_extension(uuid::Uuid::new_v4().to_string()))?;
+    } else {
+        restore(files, &held, local)?;
+    }
+    Ok(())
 }
 
 /// Show local copies for a single host even if SFTP is unavailable or
@@ -149,6 +187,7 @@ impl Draft {
             return Err(io::Error::other(BUSY));
         }
         private_dir(folder(&local)?, true)?;
+        recover_close(&Disk, &local)?;
         let download = if local.try_exists()? {
             None
         } else {
@@ -216,15 +255,33 @@ impl Draft {
         if self.download.is_some() {
             return Ok(());
         }
-        if !discard {
+        if discard {
+            files.remove(&self.local)?;
+        } else {
             let Some(baseline) = &self.baseline else {
                 return Ok(());
             };
             if self.unsent || files.digest(&self.local)? != *baseline {
                 return Ok(());
             }
+            // An editor can atomically replace the path after that read.
+            // Only unlink the file we actually moved and checked.
+            let held = closing_path(&self.local)?;
+            let dir = folder(&held)?;
+            private_dir(dir, false)?;
+            if let Err(error) = files.detach(&self.local, &held) {
+                let _ = fs::remove_dir(dir);
+                return Err(error);
+            }
+            match files.digest(&held) {
+                Ok(hash) if hash == *baseline => files.remove(&held)?,
+                result => {
+                    restore(files, &held, &self.local)?;
+                    return result.map(|_| ());
+                }
+            }
+            let _ = fs::remove_dir(dir);
         }
-        files.remove(&self.local)?;
         let _ = fs::remove_dir(folder(&self.local)?);
         Ok(())
     }
@@ -318,24 +375,135 @@ mod tests {
         assert!(!file.local.exists());
     }
 
-    struct Failing;
-    impl DraftFiles for Failing {
-        fn digest(&self, _: &Path) -> io::Result<String> {
-            Err(io::Error::other("read"))
+    enum Scenario {
+        Failing,
+        LateSave,
+        TwoSaves,
+        DetachError,
+        RecheckError,
+        RestoreError,
+        RemoveError,
+    }
+
+    impl DraftFiles for Scenario {
+        fn digest(&self, path: &Path) -> io::Result<String> {
+            if matches!(self, Self::Failing)
+                || (matches!(self, Self::RecheckError) && folder(path)?.extension().is_some())
+            {
+                return Err(io::Error::other("read"));
+            }
+            Disk.digest(path)
         }
         fn snapshot(&self, _: &Path, _: &Path) -> io::Result<String> {
             Err(io::Error::other("full"))
         }
-        fn publish(&self, _: &Path, _: &Path) -> io::Result<()> {
-            Err(io::Error::other("publish"))
+        fn publish(&self, source: &Path, target: &Path) -> io::Result<()> {
+            if matches!(self, Self::Failing | Self::RestoreError) {
+                return Err(io::Error::other("publish"));
+            }
+            Disk.publish(source, target)
         }
-        fn remove(&self, _: &Path) -> io::Result<()> {
-            Err(io::Error::other("remove"))
+        fn detach(&self, source: &Path, target: &Path) -> io::Result<()> {
+            if matches!(self, Self::DetachError) {
+                return Err(io::Error::other("rename"));
+            }
+            if matches!(self, Self::LateSave | Self::TwoSaves | Self::RestoreError) {
+                let temp = source.with_extension("tmp");
+                fs::write(&temp, "new")?;
+                fs::rename(temp, source)?;
+            }
+            Disk.detach(source, target)?;
+            if matches!(self, Self::TwoSaves) {
+                fs::write(source, "latest")?;
+            }
+            Ok(())
+        }
+        fn remove(&self, path: &Path) -> io::Result<()> {
+            if matches!(self, Self::Failing | Self::RemoveError) {
+                return Err(io::Error::other("remove"));
+            }
+            Disk.remove(path)
+        }
+    }
+
+    fn activated(root: &Path) -> Draft {
+        let mut file = open(root);
+        fs::write(file.download.as_ref().unwrap(), "old").unwrap();
+        file.activate(&Disk).unwrap();
+        file
+    }
+
+    #[test]
+    fn stop_never_deletes_an_editor_replacement_or_overwrites_a_second_save() {
+        let root = tempfile::tempdir().unwrap();
+        let file = activated(root.path());
+        file.stop(&Scenario::LateSave, false).unwrap();
+        assert_eq!(fs::read(&file.local).unwrap(), b"new");
+
+        let root = tempfile::tempdir().unwrap();
+        let file = activated(root.path());
+        assert!(file.stop(&Scenario::TwoSaves, false).is_err());
+        assert_eq!(fs::read(&file.local).unwrap(), b"latest");
+        assert_eq!(
+            fs::read(closing_path(&file.local).unwrap()).unwrap(),
+            b"new"
+        );
+        assert!(recover_close(&Scenario::DetachError, &file.local).is_err());
+        assert_eq!(
+            recoveries(root.path(), "test", std::iter::empty())
+                .unwrap()
+                .len(),
+            2
+        );
+        let mut next = open(root.path());
+        assert_eq!(fs::read(&next.local).unwrap(), b"latest");
+        next.snapshot(&Disk, root.path()).unwrap();
+        next.finish(&Disk, true).unwrap();
+        next.stop(&Disk, false).unwrap();
+        let copies = recoveries(root.path(), "test", std::iter::empty()).unwrap();
+        assert_eq!(copies.len(), 1);
+        assert_eq!(fs::read(&copies[0]).unwrap(), b"new");
+        assert!(open(root.path()).download.is_some());
+    }
+
+    #[test]
+    fn interrupted_cleanup_can_be_reopened_and_retried_after_restart() {
+        for (step, expected) in [
+            (Scenario::DetachError, "old"),
+            (Scenario::RecheckError, "old"),
+            (Scenario::RestoreError, "new"),
+            (Scenario::RemoveError, "old"),
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            let file = activated(root.path());
+            if matches!(step, Scenario::DetachError) {
+                // An occupied reservation cannot be reused by another stop.
+                let held = closing_path(&file.local).unwrap();
+                private_dir(folder(&held).unwrap(), false).unwrap();
+                assert!(file.stop(&Disk, false).is_err());
+                assert_eq!(fs::read(&file.local).unwrap(), b"old");
+                recover_close(&Disk, &file.local).unwrap();
+            }
+            assert!(file.stop(&step, false).is_err());
+            fs::remove_dir_all(root.path().join(STAGING)).unwrap();
+            let copies = recoveries(root.path(), "test", std::iter::empty()).unwrap();
+            assert_eq!(copies.len(), 1);
+            assert_eq!(fs::read_to_string(&copies[0]).unwrap(), expected);
+            let mut retry = open(root.path());
+            assert!(retry.download.is_none());
+            assert_eq!(fs::read_to_string(&retry.local).unwrap(), expected);
+            retry.snapshot(&Disk, root.path()).unwrap();
+            retry.finish(&Disk, true).unwrap();
+            retry.stop(&Disk, false).unwrap();
+            assert!(recoveries(root.path(), "test", std::iter::empty())
+                .unwrap()
+                .is_empty());
         }
     }
 
     #[test]
     fn read_snapshot_and_discard_failures_leave_the_copy_recoverable() {
+        use Scenario::Failing;
         let root = tempfile::tempdir().unwrap();
         let mut file = open(root.path());
         fs::write(file.download.as_ref().unwrap(), "old").unwrap();

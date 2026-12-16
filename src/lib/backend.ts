@@ -524,6 +524,8 @@ export interface TransferRequest {
   resume?: boolean;
   /** Compare SHA-256 here and on the server after each file. */
   verify?: boolean;
+  /** A guarded editor save must recheck this digest or absence just before replacement. */
+  expectedRemote?: string;
 }
 
 /** The answer of a SHA-256 check (also the `verify` event). */
