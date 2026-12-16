@@ -41,6 +41,7 @@ import { t } from "@/lib/i18n";
 import { findSavedHost, formatTarget, parseTarget, type Target } from "@/lib/quickConnect";
 import { shortcutHint } from "@/lib/shortcutTable";
 import { terminalFor } from "@/lib/terminals";
+import { tmuxPaletteItems } from "@/components/app/tmuxPalette";
 import { describeTunnel } from "@/lib/tunnels";
 import { cn } from "@/lib/utils";
 
@@ -145,6 +146,7 @@ export function CommandPalette({
   const items = useMemo<Item[]>(() => {
     const terminal = terminalFor(activeKey);
     const actions: Item[] = [
+      ...tmuxPaletteItems(terminal, activeKey, t.paletteActions),
       { id: "local", section: t.paletteActions, title: t.openLocal, subtitle: shortcutHint("new-local"), icon: SquareTerminal, run: onOpenLocal },
       { id: "new-host", section: t.paletteActions, title: t.newHost, subtitle: shortcutHint("new-host"), icon: Plus, run: onNewHost },
       { id: "import-hosts", section: t.paletteActions, title: t.importHosts, subtitle: shortcutHint("import"), icon: Download, run: onImport },

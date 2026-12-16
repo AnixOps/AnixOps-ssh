@@ -1244,6 +1244,44 @@ check("全屏程序", "tmux", "tmux：状态栏、Ctrl+B % 分屏、窗口大小
   return "状态栏显示，分出两个窗格";
 });
 
+check("全屏程序", "tmux-control-mode", "tmux 集成（iTerm2 的 tmux -CC）：窗口成为标签页，在应用里分屏就在 tmux 里多一个窗格；分离后会话还在，再接入又回来", async (page) => {
+  await openHost(page);
+  const name = `cc${Date.now() % 100000}`;
+  const waitPanes = (n) => page.waitForFunction((count) => [...window.__anixopsE2eTerminals.keys()].filter((key) => key.startsWith("tmux:")).length === count, n, { timeout: 20000 });
+  // A tmux that is too old for the integration (< 3.2) would only print a note; the e2e image has 3.3a.
+  await run(page, `tmux -f /dev/null -CC new -A -s ${name}`);
+  await waitPanes(1);
+  await page.waitForFunction(() => document.querySelectorAll("[role=tab]").length >= 2);
+  await waitScreen(page, /keyuser@/, { index: -1 });
+  // Split in the app: tmux gets a second pane, the layout comes back as two terminals.
+  await page.keyboard.press(isMacRun ? "Meta+D" : "Control+Shift+D");
+  await waitPanes(2);
+  await waitScreen(page, /keyuser@/, { index: -1 });
+  const count = await remoteOutput(page, "tmux list-panes | wc -l");
+  if (count !== "2") throw new Error(`tmux list-panes 报告 ${count} 个窗格，应为 2`);
+  // Typing reaches the focused pane only (send-keys), and its output comes back.
+  const sum = await remoteOutput(page, "echo $((6*7))");
+  if (sum !== "42") throw new Error(`窗格里的命令输出是 ${JSON.stringify(sum)}`);
+  await page.screenshot({ path: join(outDir, "tmux-control-mode.png") });
+  // Detach: the tabs go, the session stays on the host, the gateway is a shell again.
+  await page.getByRole("tab").first().click();
+  await page.getByRole("button", { name: "分离 tmux" }).click();
+  await waitPanes(0);
+  await page.waitForFunction(() => document.querySelectorAll("[role=tab]").length === 1);
+  const listed = await remoteOutput(page, "tmux ls");
+  if (!listed.includes(name)) throw new Error(`分离后 tmux 会话不在了：${listed}`);
+  // Attach again: the same two panes come back.
+  await run(page, `tmux -f /dev/null -CC new -A -s ${name}`);
+  await waitPanes(2);
+  const again = await remoteOutput(page, "tmux list-panes | wc -l");
+  if (again !== "2") throw new Error(`重新接入后有 ${again} 个窗格，应为 2`);
+  await page.getByRole("tab").first().click();
+  await page.getByRole("button", { name: "分离 tmux" }).click();
+  await waitPanes(0);
+  await remoteOutput(page, `tmux kill-session -t ${name}`);
+  return "两个窗格，分离后会话仍在，重新接入恢复";
+});
+
 check("全屏程序", "htop", "htop/btop：全屏 TUI 正确绘制（鼠标点击见另一线程）", async (page) => {
   await openHost(page);
   await run(page, "htop");

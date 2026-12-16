@@ -84,6 +84,10 @@ import { copyModeKey, copySelection as copyModeSelection, scrollTopFor, startCop
 import { addressOf, smartActions, smartTokenAtCell, type BufferLike, type SmartToken } from "@/lib/smartSelection";
 import { requestOpenInFiles, requestQuickConnect } from "@/lib/terminalActions";
 import { inlineImages } from "@/lib/terminalImages";
+import { TmuxGatewayPanel } from "@/components/app/TmuxGatewayPanel";
+import { linkGateway, linkPane, localNotice } from "@/lib/tmux/terminalLink";
+import { parseTmuxKey } from "@/lib/tmux/ids";
+import { tmuxGatewayFor, useTmuxGateway } from "@/lib/tmux/registry";
 import { cn } from "@/lib/utils";
 
 /** Font zoom stays within what stays legible and fits a window. */
@@ -169,6 +173,11 @@ export function TerminalView({
   const integrationRef = useRef<ShellIntegrationHandle | null>(null);
   /** The AI client (over MCP) that acted on this terminal in the last seconds. */
   const drivenBy = useDrivenBy(tabKey);
+  /** A pane of a tmux window (control mode): no session of its own, tmux feeds it. */
+  const tmuxPane = parseTmuxKey(tabKey) !== null;
+  /** Set while this terminal is the gateway running `tmux -CC`. */
+  const tmuxGateway = useTmuxGateway(tabKey);
+  const [gatewayShown, setGatewayShown] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [caseSensitive, setCaseSensitive] = useState(false);
@@ -386,6 +395,19 @@ export function TerminalView({
     terminalRef.current = terminal;
     fitRef.current = fit;
     searchRef.current = search;
+    // tmux control mode: this terminal may become the gateway (its output is
+    // routed by the link), or it is one pane of a tmux window.
+    const tmuxLink = tmuxPane
+      ? null
+      : linkGateway({
+          key: tabKey,
+          hostId,
+          terminal,
+          text: (data) => transfer.feed(data),
+          write: (data) => sessionRef.current?.write(data),
+        });
+    // A deliberate detach is not undone by the next reconnect.
+    let tmuxDetached = false;
 
     // Font zoom for this view only (Windows Terminal, iTerm2): a step from the
     // size in Settings, which Ctrl+0 / ⌘0 goes back to.
@@ -613,6 +635,8 @@ export function TerminalView({
       }
       // Typing (not xterm's own replies to the host) is held back in copy mode.
       if (copy && typing) return;
+      // The pane's programs ask tmux, not this view; only typing goes through.
+      if (tmuxPane && !typing) return;
       if (transfer.input(data)) return;
       controller.input(data);
       sessionRef.current?.write(data);
@@ -840,6 +864,9 @@ export function TerminalView({
       metaRef.current = {};
       setLoginUser(null);
       report({ state: "connecting" });
+      // A session reattached after a reload replays old output, which may hold
+      // half of a control mode stream: only a session started now is a gateway.
+      const gatewayLive = reattach === undefined;
       let connected = false;
       let exited = false;
       connectedAt = undefined;
@@ -858,7 +885,8 @@ export function TerminalView({
         if (disposed) return;
         if (event.kind === "data") {
           tail = (tail + event.data).slice(-512);
-          transfer.feed(event.data);
+          if (tmuxLink && gatewayLive) tmuxLink.gateway.feed(event.data);
+          else transfer.feed(event.data);
           if (!connected) {
             up();
             report({ state: "connected", engine });
@@ -874,6 +902,7 @@ export function TerminalView({
           }
         } else {
           exited = true;
+          tmuxLink?.gateway.reset();
           transfer.cancel();
           sessionRef.current = null;
           // Only what this session printed last: a cloud image's "log in
@@ -900,7 +929,7 @@ export function TerminalView({
             onSession?.(tabKey, session.id);
             // Enter the multiplexer on a fresh shell (a reattached one is
             // already there). Typed once per shell, never replayed input.
-            if (!attaching && kept !== "off" && keepSlot) {
+            if (!attaching && kept !== "off" && keepSlot && !(kept === "tmux-cc" && tmuxDetached)) {
               session.write(attachCommand(kept, keepSessionName(keepSlot.slot)));
             }
             if (session.engine) {
@@ -944,8 +973,27 @@ export function TerminalView({
       focus: () => terminal.focus(),
       setAlertNext: (on) => alerts.setAlertNext(on),
       toggleCopyMode: () => (copy ? exitCopyMode() : enterCopyMode()),
+      startTmux() {
+        const session = sessionRef.current;
+        if (!tmuxLink || !session || tmuxLink.gateway.active) return false;
+        // Typing the command into a running program would send it there.
+        if (integrationRef.current?.running() || terminal.buffer.active.type === "alternate") {
+          output.push(localNotice(t.tmuxBusy));
+          return false;
+        }
+        tmuxDetached = false;
+        session.write(attachCommand("tmux-cc", keepSlot ? keepSessionName(keepSlot.slot) : "anixops"));
+        return true;
+      },
+      tmuxActive: () => Boolean(tmuxLink?.gateway.active),
+      detachTmux() {
+        tmuxDetached = true;
+        tmuxLink?.gateway.detach();
+      },
       busy() {
         if (!sessionRef.current) return null;
+        // The gateway is only the pipe: its windows are the tabs that matter.
+        if (tmuxLink?.gateway.active) return null;
         const command = integrationRef.current?.running();
         if (command) return command.length > 40 ? `${command.slice(0, 39)}…` : command;
         // vim, htop, less, tmux: the alternate screen means a program owns the terminal.
@@ -975,7 +1023,14 @@ export function TerminalView({
       terminal.focus();
     };
     startRef.current = () => runStart(false);
-    start();
+    const paneLink = tmuxPane ? linkPane({ key: tabKey, terminal, fit, container }) : null;
+    if (paneLink) {
+      sessionRef.current = paneLink.handle;
+      report({ state: "connected" });
+    } else if (tmuxPane) {
+      // The gateway is gone already; the tab goes with it.
+      report({ state: "exited", code: null, reason: "disconnected" });
+    } else start();
 
     const observer = new ResizeObserver(() => {
       if (container.clientWidth > 0 && container.clientHeight > 0) fit.fit();
@@ -995,6 +1050,8 @@ export function TerminalView({
 
     return () => {
       disposed = true;
+      paneLink?.dispose();
+      tmuxLink?.dispose();
       keepSlot?.release();
       transfer.cancel();
       transfer.bind(null);
@@ -1069,6 +1126,15 @@ export function TerminalView({
     const frame = window.requestAnimationFrame(() => fitRef.current?.fit());
     return () => window.cancelAnimationFrame(frame);
   }, [broadcast]);
+
+  // The gateway terminal, when shown, echoes the control stream (for debugging).
+  useEffect(() => {
+    const gateway = tmuxGatewayFor(tabKey);
+    if (gateway) gateway.debug = gatewayShown;
+    return () => {
+      if (gateway) gateway.debug = false;
+    };
+  }, [gatewayShown, tabKey, tmuxGateway !== null]);
 
   const find = (forward: boolean, incremental = false) => {
     const search = searchRef.current;
@@ -1192,8 +1258,23 @@ export function TerminalView({
           link layer covers the whole screen); kept inside their own stacking
           context, every card below (session ended, reconnecting, paste) sits
           above them and gets its clicks. */}
-      <div ref={containerRef} className={`absolute top-2 left-3 isolate ${broadcast ? "bottom-9" : "bottom-2"}`}
+      <div
+        ref={containerRef}
+        className={cn(
+          "absolute isolate",
+          // A tmux pane sits tight: the window's cells are counted across all of them.
+          tmuxPane ? "top-1 left-1" : tmuxGateway ? "top-12 left-3" : "top-2 left-3",
+          broadcast ? "bottom-9" : tmuxPane ? "bottom-1" : "bottom-2",
+        )}
       />
+      {tmuxGateway && (
+        <TmuxGatewayPanel
+          snapshot={tmuxGateway.snapshot}
+          showTerminal={gatewayShown}
+          onToggleTerminal={() => setGatewayShown((shown) => !shown)}
+          onDetach={() => terminalFor(tabKey)?.detachTmux?.()}
+        />
+      )}
       {broadcast && <BroadcastBadge scope={broadcast} />}
       {split === "inactive" && <div aria-hidden data-pane-dim className="pointer-events-none absolute inset-0 z-sticky bg-bg/40" />}
       {split === "active" && (

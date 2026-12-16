@@ -70,7 +70,7 @@ export function PaneArea({
   const scope = scopeOf(broadcast, tabKey);
 
   return (
-    <div ref={areaRef} className="relative h-full min-w-0 flex-1 overflow-hidden bg-bg">
+    <div ref={areaRef} data-pane-area className="relative h-full min-w-0 flex-1 overflow-hidden bg-bg">
       {all.map((id) => {
         const rect = shown.panes[id];
         const focused = id === state.focused;
