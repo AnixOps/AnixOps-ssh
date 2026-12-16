@@ -21,6 +21,7 @@ The v2 direction (approved 2026-11-17, shipped in 2.0) is described in
 | v2.1 | Keys and mobile | FIDO2 security keys on every desktop platform, vault unlock with a FIDO2 key, mobile app preview (Android and iOS) with terminal, files, forwards, vault and sync |
 | v2.2 | Parity and AnixOps integration | Behaviour aligned with OpenSSH and mainstream clients (sign-in order, known_hosts, ssh_config, terminal modes, SFTP fidelity, tunnels and connections that recover), terminal comfort (right-click, links, OSC 52, auto-reconnect), server monitor, imports from AnixOps Control, Ansible and JumpServer, outbound proxies, signed update feed |
 | v2.3 | Daily-use features | Patch releases 2.2.1 to 2.2.3 (transfer progress, Pageant, mobile jump-host chains, terminal fonts and find, file multi-select and chmod), then quick connect and `anixops-ssh://` links, remote editing in a local editor, files pane follows the terminal, rz/sz, server monitor on OpenSSH-engine hosts and on mobile, Unix socket forwards, X11 through OpenSSH |
+| v2.6 | iTerm2-inspired upgrade and MCP | Built-in AI and stored API keys replaced by an MCP server your own AI client connects to (local HTTP with a token, or `anixops-ssh mcp` over stdio; read-only, ask or allow per run; production hosts always ask); triggers and alerts with tab status dots; inline images, copy mode and smart selection; command marks and the toolbelt; hotkey window, paste history, composer, session notes and tab groups; `tmux -CC` integration |
 
 ## What drives the work
 
@@ -81,7 +82,7 @@ update feed secrets.
 
 Planned 2026-12-16 at the owner's request: take the best ideas from iTerm2
 (3.4 to 3.7) that the app does not have yet, and replace the built-in AI with
-MCP. One branch and pull request per item.
+MCP. One branch and pull request per item. Shipped in 2.6.0.
 
 | Batch | Item | Scope |
 |---|---|---|
