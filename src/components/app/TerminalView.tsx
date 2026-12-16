@@ -1261,7 +1261,7 @@ export function TerminalView({
       <div
         ref={containerRef}
         className={cn(
-          "absolute isolate",
+          "absolute right-0 isolate",
           // A tmux pane sits tight: the window's cells are counted across all of them.
           tmuxPane ? "top-1 left-1" : tmuxGateway ? "top-12 left-3" : "top-2 left-3",
           broadcast ? "bottom-9" : tmuxPane ? "bottom-1" : "bottom-2",
