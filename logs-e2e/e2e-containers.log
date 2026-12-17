@@ -1,0 +1,428 @@
+bastion-1  | Server listening on 0.0.0.0 port 22.
+bastion-1  | Server listening on :: port 22.
+bastion-1  | kex_exchange_identification: Connection closed by remote host
+bastion-1  | Connection closed by 172.18.0.1 port 36918
+bastion-1  | Accepted publickey for keyuser from 172.18.0.1 port 35146 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+bastion-1  | Received disconnect from 172.18.0.1 port 35146:11: disconnected by user
+bastion-1  | Disconnected from user keyuser 172.18.0.1 port 35146
+bastion-1  | Accepted publickey for keyuser from 172.18.0.1 port 35150 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+bastion-1  | Accepted publickey for keyuser from 172.18.0.1 port 35166 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+bastion-1  | Received disconnect from 172.18.0.1 port 35166:11: disconnected by user
+bastion-1  | Disconnected from user keyuser 172.18.0.1 port 35166
+bastion-1  | Accepted publickey for keyuser from 172.18.0.1 port 35178 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+bastion-1  | Received disconnect from 172.18.0.1 port 35178:11: disconnected by user
+bastion-1  | Disconnected from user keyuser 172.18.0.1 port 35178
+bastion-1  | Accepted publickey for keyuser from 172.18.0.1 port 35186 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+bastion-1  | Accepted publickey for keyuser from 172.18.0.1 port 35200 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+bastion-1  | Received disconnect from 172.18.0.1 port 35200:11: disconnected by user
+bastion-1  | Disconnected from user keyuser 172.18.0.1 port 35200
+bastion-1  | Accepted publickey for keyuser from 172.18.0.1 port 35210 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+bastion-1  | Received disconnect from 172.18.0.1 port 35210:11: disconnected by user
+bastion-1  | Disconnected from user keyuser 172.18.0.1 port 35210
+bastion-1  | Received disconnect from 172.18.0.1 port 35186:11: disconnected by user
+bastion-1  | Disconnected from user keyuser 172.18.0.1 port 35186
+bastion-1  | Accepted publickey for keyuser from 172.18.0.1 port 35214 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+bastion-1  | Accepted publickey for keyuser from 172.18.0.1 port 35228 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+bastion-1  | Received disconnect from 172.18.0.1 port 35228:11: disconnected by user
+bastion-1  | Disconnected from user keyuser 172.18.0.1 port 35228
+bastion-1  | Accepted publickey for keyuser from 172.18.0.1 port 35242 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+bastion-1  | Received disconnect from 172.18.0.1 port 35242:11: disconnected by user
+bastion-1  | Disconnected from user keyuser 172.18.0.1 port 35242
+bastion-1  | Received disconnect from 172.18.0.1 port 35214:11: disconnected by user
+bastion-1  | Disconnected from user keyuser 172.18.0.1 port 35214
+bastion-1  | Accepted publickey for keyuser from 172.18.0.1 port 35254 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+bastion-1  | Received disconnect from 172.18.0.1 port 35254:11: disconnected by user
+bastion-1  | Disconnected from user keyuser 172.18.0.1 port 35254
+bastion-1  | Accepted publickey for keyuser from 172.18.0.1 port 40176 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+bastion-1  | Accepted password for pwuser from 172.18.0.1 port 40188 ssh2
+bastion-1  | Accepted publickey for keyuser from 172.18.0.1 port 50404 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+bastion-1  | Accepted publickey for keyuser from 172.18.0.1 port 50420 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+bastion-1  | Accepted publickey for keyuser from 172.18.0.1 port 37050 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+bastion-1  | Received disconnect from 172.18.0.1 port 37050:11: disconnected by user
+bastion-1  | Disconnected from user keyuser 172.18.0.1 port 37050
+bastion-1  | Accepted publickey for keyuser from 172.18.0.1 port 37060 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+bastion-1  | Received disconnect from 172.18.0.1 port 37060:11: disconnected by user
+bastion-1  | Disconnected from user keyuser 172.18.0.1 port 37060
+bastion-1  | Accepted publickey for keyuser from 172.18.0.1 port 37076 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+bastion-1  | Received disconnect from 172.18.0.1 port 37076:11: disconnected by user
+bastion-1  | Disconnected from user keyuser 172.18.0.1 port 37076
+bastion-1  | Received disconnect from 172.18.0.1 port 50404:11: disconnected by user
+bastion-1  | Disconnected from user keyuser 172.18.0.1 port 50404
+bastion-1  | Accepted publickey for keyuser from 172.18.0.1 port 37092 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+bastion-1  | Connection closed by 172.18.0.1 port 37104 [preauth]
+bastion-1  | Accepted publickey for keyuser from 172.18.0.1 port 37112 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+bastion-1  | connect_to target port 2: failed.
+bastion-1  | Accepted publickey for keyuser from 172.18.0.1 port 37114 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+bastion-1  | Accepted publickey for keyuser from 172.18.0.1 port 37130 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+bastion-1  | Accepted publickey for keyuser from 172.18.0.1 port 37146 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+bastion-1  | Accepted publickey for keyuser from 172.18.0.1 port 37152 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+bastion-1  | Accepted publickey for keyuser from 172.18.0.1 port 53008 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Server listening on 0.0.0.0 port 22.
+target-1   | Server listening on :: port 22.
+target-1   | kex_exchange_identification: Connection closed by remote host
+target-1   | Connection closed by 172.18.0.1 port 45492
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 46186 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Received disconnect from 172.18.0.1 port 46186:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.1 port 46186
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 41290 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Accepted publickey for keyuser from 172.18.0.2 port 49726 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Received disconnect from 172.18.0.2 port 49726:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.2 port 49726
+target-1   | Accepted publickey for keyuser from 172.18.0.2 port 49734 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 41296 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Received disconnect from 172.18.0.1 port 41296:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.1 port 41296
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 41300 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Received disconnect from 172.18.0.1 port 41300:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.1 port 41300
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 41316 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Received disconnect from 172.18.0.1 port 41316:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.1 port 41316
+target-1   | Accepted publickey for keyuser from 172.18.0.2 port 49736 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Received disconnect from 172.18.0.2 port 49736:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.2 port 49736
+target-1   | Accepted publickey for keyuser from 172.18.0.2 port 49750 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Received disconnect from 172.18.0.2 port 49750:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.2 port 49750
+target-1   | Accepted publickey for keyuser from 172.18.0.2 port 49754 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.2 port 49770 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Received disconnect from 172.18.0.2 port 49770:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.2 port 49770
+target-1   | Accepted publickey for keyuser from 172.18.0.2 port 49782 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Received disconnect from 172.18.0.2 port 49782:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.2 port 49782
+target-1   | Accepted publickey for keyuser from 172.18.0.2 port 49790 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.2 port 49792 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Received disconnect from 172.18.0.2 port 49792:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.2 port 49792
+target-1   | Accepted publickey for keyuser from 172.18.0.2 port 49808 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Received disconnect from 172.18.0.2 port 49808:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.2 port 49808
+target-1   | Accepted password for pwuser from 172.18.0.1 port 41320 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 41336 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 41342 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 41356 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 41370 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 41386 ssh2
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 41394 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted password for pwuser from 172.18.0.1 port 41406 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 41410 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 41422 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 41436 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 41440 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 41442 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 41444 ssh2
+target-1   | Received disconnect from 172.18.0.1 port 41444:11: bye
+target-1   | Disconnected from user pwuser 172.18.0.1 port 41444
+target-1   | Accepted password for pwuser from 172.18.0.1 port 37344 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 37360 ssh2
+target-1   | connect_to 127.0.0.1 port 1: failed.
+target-1   | connect_to 127.0.0.1 port 1: failed.
+target-1   | Accepted publickey for keyuser from 172.18.0.2 port 37326 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Accepted publickey for keyuser from 172.18.0.2 port 37330 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Accepted password for pwuser from 172.18.0.1 port 37364 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 37378 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 37394 ssh2
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Accepted password for pwuser from 172.18.0.1 port 37406 ssh2
+target-1   | Failed password for pwuser from 172.18.0.1 port 37412 ssh2
+target-1   | Failed password for pwuser from 172.18.0.1 port 37412 ssh2
+target-1   | Failed password for pwuser from 172.18.0.1 port 37412 ssh2
+target-1   | Connection closed by authenticating user pwuser 172.18.0.1 port 37412 [preauth]
+target-1   | Accepted password for pwuser from 172.18.0.1 port 54948 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 54960 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 54976 ssh2
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Accepted password for pwuser from 172.18.0.1 port 54980 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 54988 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 54992 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 55004 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 35360 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 35364 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 35380 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 35382 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 35390 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 35402 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 35414 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 35428 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 35430 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 35436 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 35438 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 35442 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 35446 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 35456 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 35458 ssh2
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Received disconnect from 172.18.0.1 port 35458:11: bye
+target-1   | Disconnected from user pwuser 172.18.0.1 port 35458
+target-1   | Accepted password for pwuser from 172.18.0.1 port 35462 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 42930 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 42932 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 42936 ssh2
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Received disconnect from 172.18.0.1 port 42936:11: bye
+target-1   | Disconnected from user pwuser 172.18.0.1 port 42936
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Accepted password for pwuser from 172.18.0.1 port 42946 ssh2
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Accepted password for pwuser from 172.18.0.1 port 42958 ssh2
+target-1   | Received disconnect from 172.18.0.1 port 42958:11: disconnected by user
+target-1   | Disconnected from user pwuser 172.18.0.1 port 42958
+target-1   | Accepted password for pwuser from 172.18.0.1 port 42974 ssh2
+target-1   | Received disconnect from 172.18.0.1 port 42974:11: disconnected by user
+target-1   | Disconnected from user pwuser 172.18.0.1 port 42974
+target-1   | Failed password for pwuser from 172.18.0.1 port 42982 ssh2
+target-1   | Connection closed by authenticating user pwuser 172.18.0.1 port 42982 [preauth]
+target-1   | Accepted password for pwuser from 172.18.0.1 port 42994 ssh2
+target-1   | Received disconnect from 172.18.0.1 port 42994:11: disconnected by user
+target-1   | Disconnected from user pwuser 172.18.0.1 port 42994
+target-1   | Accepted password for pwuser from 172.18.0.1 port 43008 ssh2
+target-1   | Received disconnect from 172.18.0.1 port 43008:11: disconnected by user
+target-1   | Disconnected from user pwuser 172.18.0.1 port 43008
+target-1   | Accepted password for pwuser from 172.18.0.1 port 43022 ssh2
+target-1   | Failed password for pwuser from 172.18.0.1 port 43034 ssh2
+target-1   | Connection closed by authenticating user pwuser 172.18.0.1 port 43034 [preauth]
+target-1   | Failed password for pwuser from 172.18.0.1 port 41116 ssh2
+target-1   | Connection closed by authenticating user pwuser 172.18.0.1 port 41116 [preauth]
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 41132 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Received disconnect from 172.18.0.1 port 41132:11: bye
+target-1   | Disconnected from user keyuser 172.18.0.1 port 41132
+target-1   | Connection closed by 172.18.0.1 port 41138 [preauth]
+target-1   | Connection closed by 172.18.0.1 port 41152 [preauth]
+target-1   | Connection closed by 172.18.0.1 port 41162 [preauth]
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 41168 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Accepted publickey for keyuser from 172.18.0.2 port 33982 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.2 port 33986 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 41180 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 38554 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Accepted publickey for keyuser from 172.18.0.2 port 41282 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Received disconnect from 172.18.0.2 port 41282:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.2 port 41282
+target-1   | Accepted publickey for keyuser from 172.18.0.2 port 41286 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Received disconnect from 172.18.0.2 port 41286:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.2 port 41286
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Accepted password for pwuser from 172.18.0.1 port 38558 ssh2
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Accepted publickey for keyuser from 172.18.0.2 port 41298 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 38560 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 38564 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Received disconnect from 172.18.0.1 port 38564:11: bye
+target-1   | Disconnected from user keyuser 172.18.0.1 port 38564
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 38574 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 38586 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Received disconnect from 172.18.0.1 port 38586:11: bye
+target-1   | Disconnected from user keyuser 172.18.0.1 port 38586
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 38600 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 38612 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 38614 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 38620 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | no more sessions
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 38634 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 38650 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 38666 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Connection closed by 172.18.0.1 port 38672 [preauth]
+target-1   | Connection closed by 172.18.0.1 port 38686 [preauth]
+target-1   | Connection closed by 172.18.0.1 port 38702 [preauth]
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 38710 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 38724 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 38730 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 38732 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 38746 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Connection closed by 172.18.0.1 port 38756 [preauth]
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 38758 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 38768 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.2 port 41300 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.2 port 41304 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.2 port 41310 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 38782 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 38786 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 38794 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 38808 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 38814 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 38820 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Connection closed by authenticating user keyuser 172.18.0.1 port 38834 [preauth]
+target-1   | Connection closed by authenticating user keyuser 172.18.0.1 port 38842 [preauth]
+target-1   | Connection closed by authenticating user pwuser 172.18.0.1 port 38844 [preauth]
+target-1   | Accepted password for pwuser from 172.18.0.1 port 38848 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 38864 ssh2
+target-1   | Connection closed by 172.18.0.1 port 38876 [preauth]
+target-1   | Accepted password for pwuser from 172.18.0.1 port 38886 ssh2
+target-1   | Accepted password for pwuser from 172.18.0.1 port 38902 ssh2
+target-1   | Failed password for pwuser from 172.18.0.1 port 38916 ssh2
+target-1   | Failed password for pwuser from 172.18.0.1 port 38916 ssh2
+target-1   | Failed password for pwuser from 172.18.0.1 port 38916 ssh2
+target-1   | Connection closed by authenticating user pwuser 172.18.0.1 port 38916 [preauth]
+target-1   | Accepted publickey for keyuser from 172.18.0.2 port 52528 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 39948 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 39962 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Connection closed by authenticating user keyuser 172.18.0.1 port 39976 [preauth]
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 39990 ssh2: ECDSA-SK SHA256:BGp0EQJw1AVTwLiyTARmsnV2Z2samIbAS/ui3u+ZONY
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 40006 ssh2: ED25519-SK SHA256:yi7q/uifBcR7U+tmFkmQ5RT+z9jHHsCVlAoeGbhDrac
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 40010 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 50980 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 50984 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 50992 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 51008 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 51018 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 51030 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 51042 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 51056 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 51070 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 51086 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 51100 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 51104 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 51114 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 51124 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 51138 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 51140 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 51154 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | connect_to 127.0.0.1 port 1: failed.
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 51164 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 51166 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 51174 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 51190 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 51196 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 51204 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 51220 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Received disconnect from 172.18.0.1 port 51220:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.1 port 51220
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 51236 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 51244 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 51246 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Received disconnect from 172.18.0.1 port 51246:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.1 port 51246
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 37512 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Received disconnect from 172.18.0.1 port 37512:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.1 port 37512
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 37518 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Received disconnect from 172.18.0.1 port 37518:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.1 port 37518
+target-1   | Received disconnect from 172.18.0.1 port 51244:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.1 port 51244
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 37520 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 37526 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Received disconnect from 172.18.0.1 port 37526:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.1 port 37526
+target-1   | Received disconnect from 172.18.0.1 port 37520:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.1 port 37520
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 37536 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Received disconnect from 172.18.0.1 port 37536:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.1 port 37536
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 37552 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Received disconnect from 172.18.0.1 port 37552:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.1 port 37552
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 37568 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Received disconnect from 172.18.0.1 port 37568:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.1 port 37568
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 37574 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Received disconnect from 172.18.0.1 port 37574:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.1 port 37574
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 37590 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 37604 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Received disconnect from 172.18.0.1 port 37604:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.1 port 37604
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 37614 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Received disconnect from 172.18.0.1 port 37614:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.1 port 37614
+target-1   | Received disconnect from 172.18.0.1 port 37590:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.1 port 37590
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 37630 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Received disconnect from 172.18.0.1 port 37630:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.1 port 37630
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 37636 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Received disconnect from 172.18.0.1 port 37636:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.1 port 37636
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 37642 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Received disconnect from 172.18.0.1 port 37642:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.1 port 37642
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 37650 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 37656 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Received disconnect from 172.18.0.1 port 37656:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.1 port 37656
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 37664 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Received disconnect from 172.18.0.1 port 37664:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.1 port 37664
+target-1   | Received disconnect from 172.18.0.1 port 37650:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.1 port 37650
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 37666 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Received disconnect from 172.18.0.1 port 37666:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.1 port 37666
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 37676 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Accepted publickey for fishuser from 172.18.0.1 port 37680 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Received disconnect from 172.18.0.1 port 37680:11: disconnected by user
+target-1   | Disconnected from user fishuser 172.18.0.1 port 37680
+target-1   | Accepted publickey for fishuser from 172.18.0.1 port 37682 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 37688 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Received disconnect from 172.18.0.1 port 37688:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.1 port 37688
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 36158 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Accepted publickey for zshuser from 172.18.0.1 port 36168 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Received disconnect from 172.18.0.1 port 36168:11: disconnected by user
+target-1   | Disconnected from user zshuser 172.18.0.1 port 36168
+target-1   | Accepted publickey for zshuser from 172.18.0.1 port 36184 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 36194 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Received disconnect from 172.18.0.1 port 36194:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.1 port 36194
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 36200 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 36202 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 36204 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 36216 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 36228 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | Received disconnect from 172.18.0.1 port 36228:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.1 port 36228
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 36234 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 36248 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 36250 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Received disconnect from 172.18.0.1 port 36250:11: disconnected by user
+target-1   | Disconnected from user keyuser 172.18.0.1 port 36250
+target-1   | Accepted publickey for keyuser from 172.18.0.1 port 36256 ssh2: ED25519 SHA256:NLiHAqL1KnC1GMLv89SzJd/EmEbDcCX9iT8N9kvY4HU
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Accepted password for pwuser from 172.18.0.1 port 36268 ssh2
+target-1   | Received disconnect from 172.18.0.1 port 36268:11: disconnected by user
+target-1   | Disconnected from user pwuser 172.18.0.1 port 36268
+target-1   | syslogin_perform_logout: logout() returned an error
+target-1   | Accepted password for pwuser from 172.18.0.1 port 36276 ssh2
+target-1   | syslogin_perform_logout: logout() returned an error

@@ -1,0 +1,5 @@
+
+> anixops-ssh@2.7.0 check:boundaries
+> node scripts/check-boundaries.mjs
+
+Module boundaries OK: 234 frontend sources, 21 Cargo packages

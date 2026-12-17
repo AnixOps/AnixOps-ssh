@@ -1,0 +1,12 @@
+[1m[92m   Compiling[0m easyssh-crypto v2.7.0 (/Users/runner/work/AnixOps-ssh/AnixOps-ssh/crates/easyssh-crypto)
+[1m[92m   Compiling[0m easyssh-core v2.7.0 (/Users/runner/work/AnixOps-ssh/AnixOps-ssh/crates/easyssh-core)
+[1m[92m   Compiling[0m tauri-plugin-device-key v2.0.0 (/Users/runner/work/AnixOps-ssh/AnixOps-ssh/src-tauri/plugins/device-key)
+[1m[92m   Compiling[0m easyssh-sync v2.7.0 (/Users/runner/work/AnixOps-ssh/AnixOps-ssh/crates/easyssh-sync)
+[1m[92m   Compiling[0m easyssh-import v2.7.0 (/Users/runner/work/AnixOps-ssh/AnixOps-ssh/crates/easyssh-import)
+[1m[92m   Compiling[0m easyssh-store v2.7.0 (/Users/runner/work/AnixOps-ssh/AnixOps-ssh/crates/easyssh-store)
+[1m[92m   Compiling[0m easyssh-vault v2.7.0 (/Users/runner/work/AnixOps-ssh/AnixOps-ssh/crates/easyssh-vault)
+[1m[92m   Compiling[0m easyssh-ssh v2.7.0 (/Users/runner/work/AnixOps-ssh/AnixOps-ssh/crates/easyssh-ssh)
+[1m[92m   Compiling[0m easyssh-mobile-keys v2.7.0 (/Users/runner/work/AnixOps-ssh/AnixOps-ssh/crates/easyssh-mobile-keys)
+[1m[92m   Compiling[0m anixops-ssh v2.7.0 (/Users/runner/work/AnixOps-ssh/AnixOps-ssh/src-tauri)
+[1m[92m   Compiling[0m easyssh-engine v2.7.0 (/Users/runner/work/AnixOps-ssh/AnixOps-ssh/crates/easyssh-engine)
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 2m 27s

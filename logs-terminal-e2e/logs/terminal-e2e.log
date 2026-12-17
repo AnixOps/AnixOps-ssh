@@ -1,0 +1,99 @@
+PASS connect (1.3s) TERM=xterm-256color COLORTERM= LANG=C.UTF-8
+PASS cjk-emoji-width (1.0s) 中/文/😀 各占 2 格，竖线与下一行第 9 列对齐
+PASS truecolor (1.0s) 前景色 #ff6400 按 RGB 保存
+PASS ansi-black-contrast (1.1s) 黑色 #1c1c1e，彩色底上最低对比度 8.3:1，最低对比度保护 4.5
+PASS sidebar-toggle (2.4s) 终端 117 列；浮出时不变，Esc 收回回到终端；固定后 76 列
+PASS shortcuts-everywhere (2.9s) 首页提示 Ctrl+Shift+K；终端内外都打开命令面板，Ctrl+Shift+, 终端外也打开设置
+PASS focus-returns (5.2s) 命令面板、设置（齿轮 + Esc）、文件面板（按钮开关）、设置（打开过文件面板之后）、点标签之后打字都进了终端
+PASS focus-mode (3.4s) 会话打开后 117 列 → 专注模式 126 列；快捷键和“退出专注模式”按钮可用，重开后记住
+PASS copy-shortcut (0.8s) 双击选中整词，快捷键复制
+PASS ctrl-c-copies-selection (1.4s) 有选中复制，无选中中断
+PASS ctrl-v-pastes (0.9s) 两种快捷键都把剪贴板内容送进远端
+PASS multiline-paste (0.9s) bash 括号粘贴：两行一起放进命令行，按回车才执行
+PASS paste-history (2.9s) 两次粘贴都在历史里，搜索 ph- 只剩一条，回车粘回并执行得到 ph-21
+PASS composer (1.0s) 两行一起发送并执行；Shift+Enter 换行；↑ 调出历史；Esc 关闭后键盘回终端
+PASS osc52 (1.2s) 剪贴板得到 from-osc52
+PASS osc9-notification (1.4s) 通知：prod-web-01 / hello-from-osc9
+PASS osc777-notification (0.9s) 通知：prod-web-01: Deploy / all;hosts updated
+PASS osc-notification-rate-limit (1.4s) 8 条里只有前 3 条变成通知
+PASS status-osc6973 (1.6s) waiting → 键入后清除；error → clear 清除；未知值忽略
+PASS trigger-status-and-notify (0.9s) 通知：prod-web-01: Build done；提示行没有换行也能触发，标签页变为“等待输入”，键入回答后清除
+PASS trigger-never-answers-password (4.1s) 规则被拒绝，对话框保持打开并说明原因
+PASS alert-on-next-mark (2.6s) 通知：prod-web-01: 命令已结束：sleep 1; true; echo done-''7cprnp / 用时 1 秒 · 退出码 0
+PASS marks-error-and-tooltip (1.4s) 红色标记：sh -c 'echo oops; exit 3' | 退出码 3 · 用时 0 ms · 完成于 10:08:09
+PASS marks-jump-and-copy-output (2.4s) 上一个提示符在视口顶部；复制的输出恰为 oops
+PASS marks-context-menu-output (1.5s) 右键 beta 所在的输出，复制得到 alpha\nbeta
+PASS toolbelt-history (1.8s) 两条命令都在列表里，失败的带退出码，筛选和点击可用
+PASS toolbelt-dirs-and-type (2.6s) 点击后输入了 cd -- '/tmp/e2e-belt-3e2a02'（没有回车）
+PASS right-click-menu (0.7s) 菜单项：复制、粘贴、粘贴历史、全选、在终端中查找、清屏
+PASS triple-click-line (0.8s) 整行选中
+PASS shift-click-extend (0.9s) 选区扩展到点击处
+PASS inline-image (1.3s) 图片层 1 个
+PASS copy-mode (1.2s) V 选中整行，y 复制到剪贴板并退出；k/V/y 没有出现在命令行
+PASS smart-selection (1.6s) 四击选中 /etc/hostname；右键菜单：在文件面板中打开、复制路径；文件面板跳到 /etc
+PASS select-in-mouse-app (1.1s) Shift+拖动选中 "mouse-mod"
+PASS wheel-scrollback (1.3s) 向上滚动 167 行
+PASS shift-pageup (0.9s) 翻上一页（37 行）
+PASS wheel-in-less (1.3s) 滚动后首行为 51
+PASS find (1.2s) 匹配计数 2/4（缓冲区 4 处）
+PASS url-click (1.6s) 打开 https://example.com/plain-link
+PASS osc8-hyperlink (1.5s) 打开 https://example.com/osc8
+PASS title (1.3s) 标签显示主机名，远端标题在悬停提示里（同 Termius；Windows Terminal 直接显示标题）
+PASS ime-insert (0.9s) 组字后上屏的“你好世界”被远端回显
+PASS keys (0.8s) 编辑结果正确
+PASS vim (1.1s) 进出 vim 正常，原屏幕恢复
+PASS tmux (1.6s) 状态栏显示，分出两个窗格
+PASS tmux-control-mode (3.8s) 两个窗格，分离后会话仍在，重新接入恢复
+PASS htop (1.3s) htop 正常绘制
+PASS close-busy (4.3s) 运行 less 时询问「关闭正在运行程序的会话？」，空闲时直接关闭
+PASS resize (1.6s) stty size = 27 74
+PASS zoom (1.3s) 字号 13 → 14 → 12 → 13
+PASS ctrl-wheel-zoom (0.8s) 字号 13 → 14
+PASS ligatures (1.1s) DOM 渲染，font-variant-ligatures: common-ligatures contextual
+PASS split (0.8s) 两个窗格各有一个会话
+PASS split-active-pane (1.0s) 活动窗格有边框、另一个变暗，点哪个哪个变活动；生产标记只在标签
+PASS tab-switch (1.5s) staging-api ⇄ prod-web-01
+PASS duplicate-tab (0.8s) 两个标签，各自一个会话
+PASS open-host-new-tab (1.1s) 同一主机两个标签
+PASS tab-drag (1.3s) prod-web-01 | staging-api → staging-api | prod-web-01
+PASS tab-groups (3.9s) 分组、折叠（当前标签移出）、展开、拖入分组都正常
+PASS tab-rename (1.0s) 右键或双击改名，回车确认，Esc 取消
+PASS login-refused-reconnect (2.1s) 提示改用 debian，按钮点得到，重连成功
+PASS exit-reconnect (1.9s) 回车后重新连上，屏幕干净
+PASS reconnect-divider (1.4s) 重连后有分隔线
+PASS keep-session-tmux (1.9s) 重连回到同一个 tmux 会话，之前的输出还在
+PASS bulk-output (1.5s) 1.1 秒
+PASS sftp-browse (1.9s) sub — Dec 17 10:09 / .hidden 0 B Dec 17 10:09 / a.txt 6 B Dec 17 10:09 / big.bin 293 KB Dec 17 10:09
+PASS sftp-navigate (2.1s) 双击进入 sub，上级目录返回，Backspace 返回 /tmp
+PASS sftp-upload (2.5s) upload-1797502188045.txt（130 KB）上传后 md5 一致，列表自动刷新
+PASS sftp-download (2.0s) big.bin 300000 字节，传输列表显示完成
+PASS sftp-mkdir-rename-delete (6.0s) 远端现在：big.bin made-here sub
+PASS sftp-chmod (6.0s) a.txt → 750
+PASS sftp-multi-select (2.0s) Shift 连选 3 项，Ctrl 取消 1 项
+PASS sftp-path (1.9s) ~ → /home/keyuser；文件路径打开其目录并选中
+PASS sftp-follow-osc7 (2.6s) 开启跟随后，终端 cd sub，文件面板随之打开 sub
+PASS sftp-follow-integration (6.9s) 确认开启 → 重连 → 终端 cd sub，文件面板随之打开 sub
+PASS sftp-many-tabs (5.8s) 12 个终端时文件面板照常打开、下载
+PASS sftp-double-click (1.9s) a.txt 出现在“正在编辑”里
+PASS sftp-double-click-binary (2.0s) big.bin 双击后下载完成，右键菜单没有“编辑”
+PASS sftp-cancel (2.8s) 取消后显示“已取消”
+PASS sftp-resume (11.3s) 继续后 sha256 一致（行内显示了续传说明）
+PASS sftp-verify (2.1s) 校验显示“SHA-256 一致”
+PASS sftp-context-menu (2.0s) 下载、用编辑器打开、复制路径、重命名、属性、删除
+PASS sftp-sort (1.8s) sub / big.bin / a.txt / .hidden
+PASS sftp-hidden (1.9s) 开关切换 .hidden 的显示
+PASS host-double-click (1.3s) 单击选中不连接，回车连接；双击连接见其余各项
+PASS new-host-form (8.6s) 焦点在地址栏，凭据在名称前，高级项折叠；保存后新主机选中可见；保存并连接直接连上
+PASS host-new-session (1.2s) prod-web-01 共 3 个标签
+PASS quick-connect (0.4s) 回车后打开标签“keyuser@10.20.30.40:2200”并连上
+PASS quick-connect-saved (2.1s) 两处都匹配 prod-web-01，没有新增临时连接
+PASS search-enter (0.5s) 回车打开 staging-api
+PASS duplicate-host (4.0s) 新主机“prod-web-02 副本”，地址相同
+PASS forward-local (7.4s) 127.0.0.1:43831 → 服务器 127.0.0.1:22，读到 SSH-2.0-OpenSSH_9.2p…；关掉后端口释放
+PASS forward-socks (5.9s) SOCKS5 127.0.0.1:40385 → 服务器 127.0.0.1:22
+PASS forward-remote (4.6s) 服务器 127.0.0.1:28119 → 本机 34363
+PASS settings-search (0.5s) 搜“连字”只剩连字；搜“终端”显示终端组 23 项；搜不到时提示
+PASS settings-live (1.2s) 字号 13 → 15，会话不断
+PASS terminal-scheme (1.2s) 默认 #000，跟随应用后 #fbfbfd
+session opens: 121, median 22 ms, slowest 148 ms, over 5 s: 0
+97/97 passed

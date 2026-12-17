@@ -1,0 +1,7 @@
+
+> anixops-ssh@2.7.0 screenshots
+> node scripts/screenshots.mjs http://localhost:4173 screenshots
+
+Workspace passed: same-host tabs, focused split, 80-column layout
+Reconnect passed: split focus, pending output, failed and successful retries, per-session prompts
+Saved 436 screenshots to screenshots
